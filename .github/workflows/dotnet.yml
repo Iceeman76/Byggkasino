@@ -1,0 +1,31 @@
+name: .NET build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '11.0.x'
+      - name: Install WebAssembly workload
+        run: dotnet workload install wasm-tools
+      - name: Restore dependencies
+        run: dotnet restore Byggkasino.slnx
+      - name: Build
+        run: dotnet build Byggkasino.slnx --configuration Release --no-restore
+      - name: Run tests
+        run: dotnet test Byggkasino.slnx --configuration Release --no-build --no-restore
