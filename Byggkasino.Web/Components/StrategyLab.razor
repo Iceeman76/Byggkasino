@@ -1,0 +1,369 @@
+@page "/strategies"
+@implements IDisposable
+@inject IJSRuntime JavaScript
+
+<PageTitle>Strategilabb · Byggkasino</PageTitle>
+
+<div class="app-shell">
+    <Masthead IsLab="true" />
+    <main class="lab-main">
+        <div class="page-heading"><h1>Strategilabb</h1></div>
+        <section class="lab-card strategy-tournament">
+            <h2>Strategiturnering</h2>
+            <p>Välj 2–4 strategier. Alla möts i varje parti till 16 poäng. Platserna lottas inför varje parti.</p>
+            <fieldset class="simulation-controls" disabled="@running">
+                <legend>Strategier i turneringen</legend>
+                <div class="strategy-choices">
+                    @foreach (var name in SimulationStrategies)
+                    {
+                        <label><input type="checkbox" value="@name" checked="@simulationSelection.Contains(name)" disabled="@(simulationSelection.Count == 4 && simulationSelection.Contains(name) is false)" @onchange="() => ToggleSimulationStrategy(name)" />@name</label>
+                    }
+                </div>
+                <div class="lab-fields">
+                    <label>Partier <input id="simulation-matches" type="number" min="1" max="100000" @bind="simulationMatches" /></label>
+                    <label>Slumpfrö <input id="simulation-seed" type="number" min="0" placeholder="Slumpmässigt" @bind="simulationSeed" /></label>
+                </div>
+                <div class="game-actions lab-actions">
+                    <button id="simulate" class="button primary" disabled="@(SimulationValid is false)" @onclick="SimulateAsync">Simulera partier</button>
+                </div>
+            </fieldset>
+            @if (simulating)
+            {
+                <div class="lab-status" role="status">@status</div>
+                @if (running)
+                {
+                    <progress class="lab-progress" aria-label="Simulerade partier" max="@workTotal" value="@workCompleted"></progress>
+                    <button class="text-button" @onclick="Stop">Avbryt simulering</button>
+                }
+            }
+            @if (lastSimulationSeed is int usedSeed)
+            {
+                <p>Slumpfrö @usedSeed</p>
+            }
+            @if (simulationStandings.Count > 0)
+            {
+                <div class="lab-table">
+                    <table>
+                        <thead><tr><th scope="col">Strategi</th><th scope="col">Vinstandel</th><th scope="col">Vinster</th><th scope="col">Poäng/parti</th><th scope="col">Partier</th></tr></thead>
+                        <tbody>
+                            @foreach (var standing in simulationStandings)
+                            {
+                                <tr><th scope="row">@standing.Name</th><td>@standing.WinShare.ToString("P1", SwedishNumbers)</td><td>@standing.Wins</td><td>@standing.AveragePoints.ToString("F2", SwedishNumbers)</td><td>@standing.Matches</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+        <div class="lab-grid">
+            <section class="lab-card">
+                <h2>Jämför och träna</h2>
+                <div class="lab-fields">
+                    <label>Spelare <select @bind="players" disabled="@running"><option value="2">2 spelare</option><option value="3">3 spelare</option><option value="4">4 spelare</option></select></label>
+                    <label>Givar per plats <input type="number" min="4" max="200" @bind="deals" disabled="@running" /></label>
+                    <label>Slumpfrö <input type="number" min="0" placeholder="Slumpmässigt" @bind="seed" disabled="@running" /></label>
+                    <label>Generationer <input type="number" min="1" max="30" @bind="generations" disabled="@running" /></label>
+                </div>
+                <div class="game-actions lab-actions">
+                    <button class="button secondary" disabled="@running" @onclick="CompareAsync">Jämför strategier</button>
+                    <button class="button primary" disabled="@running" @onclick="TrainAsync">Träna strategi</button>
+                    @if (running && simulating is false)
+                    {
+                        <button class="text-button" @onclick="Stop">Avbryt</button>
+                    }
+                </div>
+                @if (simulating is false)
+                {
+                    <div class="lab-status @(running ? "thinking" : "")" role="status">
+                        @if (running)
+                        {
+                            <span aria-hidden="true"></span>
+                        }
+                        @status
+                    </div>
+                    @if (running)
+                    {
+                        <progress class="lab-progress" aria-label="Förlopp" max="@workTotal" value="@workCompleted"></progress>
+                    }
+                }
+                @if (rows.Count > 0)
+                {
+                    <div class="lab-table">
+                        <table>
+                            <thead><tr><th scope="col">Strategi</th><th scope="col">Vinster</th><th scope="col">Lika</th><th scope="col">Givar</th><th scope="col">Poäng/giv</th></tr></thead>
+                            <tbody>
+                                @foreach (var row in rows)
+                                {
+                                    <tr><th scope="row">@row.Label</th><td>@row.Result.Wins</td><td>@row.Result.Ties</td><td>@row.Result.Deals</td><td>@row.Result.AveragePoints.ToString("F2", SwedishNumbers)</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+            <section class="lab-card">
+                <h2>Strategiparametrar</h2>
+                <p>@(custom is null ? "Visar den medföljande optimerade strategin för valt spelarantal." : "Visar din anpassade strategi.")</p>
+                <dl class="parameter-list">
+                    @foreach (var (label, value) in ParameterNames.Zip((custom ?? PlayerStrategies.OptimizedFor(players)).Values()))
+                    {
+                        <div class="parameter-row"><dt>@label</dt><dd>@value.ToString("0.000", SwedishNumbers)</dd></div>
+                    }
+                    <div class="parameter-row editable-parameter">
+                        <dt><label for="opponent-sweep">Undvik motståndarens tabbe</label></dt>
+                        <dd><input id="opponent-sweep" type="number" min="0" max="12" step="any" @bind="OpponentSweep" disabled="@running" aria-describedby="opponent-sweep-help" /></dd>
+                    </div>
+                </dl>
+                <p id="opponent-sweep-help">0 stänger av hänsynen till tabben. Högre värden får datorn att oftare välja ett säkrare drag.</p>
+                <div class="game-actions lab-actions parameter-actions">
+                    <label class="button secondary import-label">Importera JSON<InputFile OnChange="ImportAsync" accept="application/json,.json" disabled="@running" /></label>
+                    <button class="button secondary" disabled="@running" @onclick="DownloadAsync">Exportera JSON</button>
+                    <button class="button primary" disabled="@(running || custom is null)" @onclick="SaveAsync">Använd vid spelbordet</button>
+                </div>
+                <p role="status">@fileStatus</p>
+            </section>
+        </div>
+    </main>
+</div>
+
+@code {
+    private static readonly string[] ParameterNames = ["Kort", "Spader", "Värdekort", "Tabbe", "Bygge", "Risk", "Behåll kort", "Slutspel"];
+    private static readonly string[] BuiltInStrategies = ["Optimerad", "Taktisk", "Direkt", "Slump"];
+    private static readonly System.Globalization.NumberFormatInfo SwedishNumbers = new() { NumberDecimalSeparator = ",", PercentDecimalSeparator = "," };
+    private readonly List<(string Label, Evaluation Result)> rows = [];
+    private readonly HashSet<string> simulationSelection = ["Optimerad", "Taktisk"];
+    private IReadOnlyList<MatchStanding> simulationStandings = [];
+    private StrategyParameters? custom;
+    private int players = 2;
+    private int deals = 24;
+    private int generations = 8;
+    private int? seed;
+    private int simulationMatches = 100;
+    private int? simulationSeed;
+    private int? lastSimulationSeed;
+    private int runSeed;
+    private int workTotal;
+    private int workCompleted;
+    private bool running;
+    private bool simulating;
+    private bool stopRequested;
+    private string status = "";
+    private string fileStatus = "";
+
+    private IEnumerable<string> SimulationStrategies => custom is null ? BuiltInStrategies : BuiltInStrategies.Append("Tränad");
+    private bool SimulationValid => simulationSelection.Count is >= 2 and <= 4 && simulationMatches is >= 1 and <= 100_000 && (simulationSeed is null or >= 0);
+
+    private double OpponentSweep
+    {
+        get => (custom ?? PlayerStrategies.OptimizedFor(players)).OpponentSweep;
+        set
+        {
+            if (value is >= 0 and <= 12)
+            {
+                custom = (custom ?? PlayerStrategies.OptimizedFor(players)) with { OpponentSweep = value };
+            }
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender is false || await new BrowserPreferences(JavaScript).GetAsync("trained") is not { } saved)
+        {
+            return;
+        }
+
+        try
+        {
+            custom = StrategyFile.Read(saved);
+            StateHasChanged();
+        }
+        catch (Exception exception) when (exception is System.Text.Json.JsonException or FormatException)
+        {
+            fileStatus = "Den sparade strategin kunde inte läsas.";
+            StateHasChanged();
+        }
+    }
+
+    private Task CompareAsync() => RunAsync(3, async () =>
+    {
+        var selected = custom ?? PlayerStrategies.OptimizedFor(players);
+        (string Label, IPlayerStrategy Opponent)[] comparisons =
+        [
+            ("Mot taktisk", new WeightedStrategy(PlayerStrategies.Tactical)),
+            ("Mot direkt", new WeightedStrategy(PlayerStrategies.Greedy)),
+            ("Mot slump", new RandomStrategy())
+        ];
+
+        foreach (var (label, opponent) in comparisons)
+        {
+            if (stopRequested)
+            {
+                return;
+            }
+
+            status = $"Spelar {label.ToLowerInvariant()}…";
+            await RefreshAsync();
+            rows.Add((label, await StrategyTournament.EvaluateAsync(new WeightedStrategy(selected), opponent, players, deals, runSeed, RefreshAsync)));
+            workCompleted++;
+        }
+    });
+
+    private Task TrainAsync() => RunAsync(generations + 1, async () =>
+    {
+        var optimizer = new GeneticOptimizer(players, deals, runSeed);
+
+        for (var generation = 1; generation <= generations; generation++)
+        {
+            if (stopRequested)
+            {
+                return;
+            }
+
+            status = $"Tränar generation {generation} av {generations}…";
+            await RefreshAsync();
+            var result = await optimizer.StepAsync(RefreshAsync);
+            custom = result.Parameters;
+            rows.Insert(0, ($"Generation {generation}", result.Evaluation));
+            workCompleted++;
+        }
+
+        if (stopRequested is false && custom is not null)
+        {
+            status = "Validerar med nya givar…";
+            await RefreshAsync();
+            var evaluation = await StrategyTournament.EvaluateAsync(new WeightedStrategy(custom), new WeightedStrategy(PlayerStrategies.Tactical), players, deals * 2, runSeed ^ 0x5EED, RefreshAsync);
+            rows.Insert(0, ("Validering", evaluation));
+            workCompleted++;
+        }
+    });
+
+    private void ToggleSimulationStrategy(string name)
+    {
+        if (simulationSelection.Remove(name) is false)
+        {
+            simulationSelection.Add(name);
+        }
+    }
+
+    private async Task SimulateAsync()
+    {
+        if (running || SimulationValid is false)
+        {
+            return;
+        }
+
+        var names = SimulationStrategies.Where(simulationSelection.Contains).ToArray();
+        var participants = names.Select(name => (name, PlayerStrategies.Create(name, names.Length, custom))).ToArray();
+        simulating = true;
+        simulationStandings = [];
+        await ExecuteAsync(simulationMatches, simulationSeed, async () =>
+        {
+            lastSimulationSeed = runSeed;
+            status = "Simulerar partier…";
+            await RefreshAsync();
+            await StrategyTournament.RunMatchesAsync(participants, simulationMatches, runSeed, async (completed, standings) =>
+            {
+                workCompleted = completed;
+                simulationStandings = standings;
+                status = $"{completed} av {simulationMatches} partier spelade.";
+                await RefreshAsync();
+            });
+        });
+    }
+
+    private async Task RunAsync(int total, Func<Task> run)
+    {
+        if (running)
+        {
+            return;
+        }
+
+        simulating = false;
+
+        if (deals is < 4 or > 200 || generations is < 1 or > 30 || seed < 0)
+        {
+            status = "Ange 4–200 givar per plats och 1–30 generationer. Ett angivet slumpfrö måste vara minst 0.";
+            return;
+        }
+
+        rows.Clear();
+        await ExecuteAsync(total, seed, run);
+    }
+
+    private async Task ExecuteAsync(int total, int? requestedSeed, Func<Task> run)
+    {
+        running = true;
+        stopRequested = false;
+        runSeed = requestedSeed ?? Random.Shared.Next();
+        workTotal = total;
+        workCompleted = 0;
+
+        try
+        {
+            await run();
+            status = stopRequested ? "Avbrutet." : "Klart.";
+        }
+        catch (OperationCanceledException) when (stopRequested)
+        {
+            status = "Avbrutet.";
+        }
+        finally
+        {
+            running = false;
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        StateHasChanged();
+        await Task.Delay(20);
+
+        if (stopRequested)
+        {
+            throw new OperationCanceledException();
+        }
+    }
+
+    private void Stop() => stopRequested = true;
+    public void Dispose() => Stop();
+
+    private async Task DownloadAsync()
+    {
+        try
+        {
+            await JavaScript.InvokeVoidAsync("byggkasino.download", "byggkasino-strategi.json", StrategyFile.Write(custom ?? PlayerStrategies.OptimizedFor(players)));
+        }
+        catch (JSException)
+        {
+            fileStatus = "Strategifilen gick inte att exportera.";
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            await JavaScript.InvokeVoidAsync("byggkasino.save", "trained", StrategyFile.Write(custom!));
+            fileStatus = "Sparad. Välj Tränad för en dator vid spelbordet.";
+        }
+        catch (JSException)
+        {
+            fileStatus = "Strategin gick inte att spara i webbläsaren.";
+        }
+    }
+
+    private async Task ImportAsync(InputFileChangeEventArgs args)
+    {
+        try
+        {
+            await using var stream = args.File.OpenReadStream(16384);
+            using var reader = new StreamReader(stream);
+            custom = StrategyFile.Read(await reader.ReadToEndAsync());
+            fileStatus = "Strategin har importerats.";
+        }
+        catch (Exception exception) when (exception is IOException or System.Text.Json.JsonException or FormatException)
+        {
+            fileStatus = "Filen innehåller ingen giltig strategi.";
+        }
+    }
+}

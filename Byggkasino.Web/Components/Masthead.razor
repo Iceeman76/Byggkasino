@@ -1,0 +1,23 @@
+<header class="masthead">
+    <a class="brand" href="./" aria-label="Byggkasino, spelbord"><span class="brand-mark" aria-hidden="true">♠</span>Byggkasino</a>
+    <nav class="header-controls">
+        @if (IsLab)
+        {
+            <a class="text-button" href="./">Spelbord</a>
+        }
+        else
+        {
+            <a class="text-button" href="strategies">Strategilabb</a>
+            <button type="button" class="turbo-switch" role="switch" aria-checked="@Turbo.ToString().ToLowerInvariant()" @onclick="ToggleTurbo"><span class="switch-track"><span></span></span>Turbo</button>
+            <button type="button" class="icon-button" aria-pressed="@Sound.ToString().ToLowerInvariant()" @onclick="ToggleSound">@(Sound ? "Ljud på" : "Ljud av")</button>
+        }
+    </nav>
+</header>
+
+@code {
+    [Parameter] public bool IsLab { get; set; }
+    [Parameter] public bool Turbo { get; set; }
+    [Parameter] public bool Sound { get; set; }
+    [Parameter] public EventCallback ToggleTurbo { get; set; }
+    [Parameter] public EventCallback ToggleSound { get; set; }
+}

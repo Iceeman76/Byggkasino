@@ -1,0 +1,331 @@
+@page "/"
+
+<PageTitle>Byggkasino</PageTitle>
+
+<div class="app-shell">
+    <Masthead Turbo="turbo" Sound="sound" ToggleTurbo="ToggleTurboAsync" ToggleSound="ToggleSoundAsync" />
+    <main class="game-layout">
+        <section class="play-area" aria-label="Spelbord">
+            <div class="page-heading"><h1>Spelbord</h1><span>52 kort · 2–4 spelare</span></div>
+
+            <div class="table-surround">
+                <div class="table-top">
+                    <div class="table-caption">
+                        <span>@TableCaption</span>
+                        @if (match is { Deal.Finished: false } && match.Deal.RemainingDeck == 0)
+                        {
+                            <span class="last-round-label">Sistan</span>
+                        }
+                    </div>
+                    @if (match is null)
+                    {
+                        <div class="welcome-table">
+                            <div class="decorative-cards" aria-hidden="true">
+                                <PlayingCard Value="@(new Card(Suit.Spades, 2))" /><PlayingCard Value="@(new Card(Suit.Diamonds, 10))" /><PlayingCard Value="@(new Card(Suit.Clubs, 1))" />
+                            </div>
+                        </div>
+                    }
+                    else if (match.Deal.Scores is { } scores)
+                    {
+                        <div class="welcome-table result-table">
+                            <h2>@ResultTitle</h2>
+                            <div class="lab-table">
+                                <table>
+                                    <thead><tr><th scope="col">Spelare</th><th scope="col">Kort</th><th scope="col">Spader</th><th scope="col">Ess</th><th scope="col">Lillan</th><th scope="col">Storan</th><th scope="col">Tabbar</th><th scope="col">Poäng</th></tr></thead>
+                                    <tbody>
+                                        @for (var side = 0; side < scores.Count; side++)
+                                        {
+                                            var score = scores[side];
+                                            <tr><th scope="row">@Name(match.Seat(side))</th><td>@score.Cards <small>+@score.CardMajority</small></td><td>@score.Spades <small>+@score.SpadeMajority</small></td><td>@score.Aces</td><td>@score.LittleTwoPoints</td><td>@score.BigTenPoints</td><td>@score.Sweeps</td><td><strong>@score.Total</strong></td></tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                            @if (match.Finished is false && match.NextCardMajorityPoints > 1)
+                            {
+                                <p>Delat flest kort. I nästa giv ger flest kort @match.NextCardMajorityPoints poäng.</p>
+                            }
+                            <div class="game-actions">
+                                @if (undoState is not null)
+                                {
+                                    <button class="button secondary undo-move" @onclick="UndoMove">Ångra drag</button>
+                                }
+                                @if (match.Finished)
+                                {
+                                    <button class="button primary" @onclick="Reset">Nytt spel</button>
+                                }
+                                else
+                                {
+                                    <button class="button primary" @onclick="NextDealAsync">Nästa giv</button>
+                                }
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="active-table">
+                            <div class="turn-heading">
+                                <span class="avatar" aria-hidden="true">@Avatar(match.CurrentSeat)</span>
+                                <div><p class="eyebrow light">@(IsHumanTurn ? "MÄNNISKANS TUR" : "DATORNS TUR")</p><h2>@names[match.CurrentSeat]</h2></div>
+                                <div class="turn-score"><strong>@match.Deal.RemainingDeck</strong><span>kort i leken</span></div>
+                            </div>
+                            <div class="card-zone">
+                                <h3>På bordet</h3>
+                                <div class="card-row board @(resolvingComputerMove ? "resolving-computer-move" : "")"
+                                     data-computer-move="@computerPreview?.Kind.ToString().ToLowerInvariant()"
+                                     data-fast-preview="@((turbo && firstTurnOfDeal is false).ToString().ToLowerInvariant())">
+                                    @for (var index = 0; index < match.Deal.Table.Count; index++)
+                                    {
+                                        var entry = match.Deal.Table[index];
+                                        var slot = index;
+                                        var selected = (((computerPreview?.Selection ?? selection) >> index) & 1UL) is not 0;
+                                        if (entry.IsBuild)
+                                        {
+                                            <button @key="entry" type="button" class="build-card @(selected ? "selected" : "")" disabled="@(!CanChoose)" aria-pressed="@selected.ToString().ToLowerInvariant()" @onclick="() => ToggleEntry(slot)" @ondragover:preventDefault="CanChoose" @ondrop="() => DropOnEntryAsync(slot)">
+                                                <strong class="build-value">@(entry.Parts > 1 ? $"{entry.Parts} × {entry.Value}" : $"Bygge {entry.Value}")</strong>
+                                                <span class="build-cards">
+                                                    @foreach (var card in entry.Cards)
+                                                    {
+                                                        <PlayingCard @key="card" Value="card" Mini="true" />
+                                                    }
+                                                </span>
+                                                <small>@names[match.Seat(entry.Owner)]</small>
+                                            </button>
+                                        }
+                                        else if (CanChoose)
+                                        {
+                                            <PlayingCard @key="entry" Value="entry.Cards[0]" Selected="selected" OnSelect="() => ToggleEntry(slot)" OnDrop="() => DropOnEntryAsync(slot)" />
+                                        }
+                                        else
+                                        {
+                                            <PlayingCard @key="entry" Value="entry.Cards[0]" Selected="selected" />
+                                        }
+                                    }
+                                    @if (CanChoose)
+                                    {
+                                        <button type="button" class="card-slot" aria-label="Lägg ut kortet utan att ta in eller bygga" title="Lägg ut kortet utan att ta in eller bygga" aria-disabled="@((CanTrail is false).ToString().ToLowerInvariant())"
+                                                @onclick="TrailAsync" @ondragover:preventDefault="true" @ondrop="DropOnEmptySlotAsync"><span aria-hidden="true">+</span></button>
+                                    }
+                                    else if (computerPreview is { } played)
+                                    {
+                                        <span @key="played" class="computer-played-card" role="group" aria-label="Datorns spelade kort">
+                                            <PlayingCard Value="played.Card" InHand="true" />
+                                        </span>
+                                    }
+                                    else if (match.Deal.Table.Count == 0)
+                                    {
+                                        <span class="empty-kept">Bordet är tomt.</span>
+                                    }
+                                </div>
+                            </div>
+                            @if (HumanCount > 0)
+                            {
+                                <div class="card-zone hand-zone">
+                                    <h3>Handen</h3>
+                                    <div class="card-row">
+                                        @foreach (var card in match.Deal.Hand(0).OrderBy(card => card.HandValue).ThenBy(card => card.Suit))
+                                        {
+                                            if (CanChoose)
+                                            {
+                                                <PlayingCard @key="card" Value="card" InHand="true" Selected="@(handCard == card)" OnSelect="() => ChooseCard(card)" OnDoubleClick="() => TrailCardAsync(card)" OnDragStart="() => StartDrag(card)" OnDragEnd="EndDrag" />
+                                            }
+                                            else
+                                            {
+                                                <PlayingCard @key="card" Value="card" InHand="true" />
+                                            }
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                    <div class="table-footer"><span>Ess 1/14</span><span>Lillan 2/15</span><span>Storan 10/16</span><span>Tabbe = 1 poäng</span></div>
+                </div>
+            </div>
+
+            @if (match is { Deal.Finished: false })
+            {
+                <div class="action-panel" aria-live="polite">
+                    @if (CanChoose)
+                    {
+                        <p>@SelectionHint</p>
+                        <div class="game-actions">
+                            @foreach (var move in MatchingMoves.Where(move => move.Kind is not MoveKind.Trail))
+                            {
+                                <button class="button @(move.Kind == MoveKind.Capture ? "primary" : "secondary")" @onclick="() => PlayHumanAsync(move)">@MoveLabel(move)</button>
+                            }
+                            @foreach (var move in additionalDropMoves)
+                            {
+                                <button class="button @(move.Kind == MoveKind.Capture ? "primary" : "secondary")" @onclick="() => PlayHumanAsync(move)">@MoveLabel(move) inklusive @AddedCards(move)</button>
+                            }
+                            @if (selection is not 0)
+                            {
+                                <button class="text-button" @onclick="ClearSelection">Rensa bordval</button>
+                            }
+                            @if (SuggestedCapture is { } suggestion && suggestion.Selection != selection)
+                            {
+                                <button class="text-button" @onclick="() => SelectEntries(suggestion.Selection)">Markera möjlig fångst</button>
+                            }
+                            @if (SuggestedBuild is { } suggestedBuild && suggestedBuild.Selection != selection)
+                            {
+                                <button class="text-button" @onclick="() => SelectEntries(suggestedBuild.Selection)">Markera möjligt bygge</button>
+                            }
+                        </div>
+                    }
+                    else if (computerPreview is { } preview)
+                    {
+                        var action = preview.Kind switch
+                        {
+                            MoveKind.Trail => $"lägger ut {preview.Card}",
+                            MoveKind.Capture => $"tar in med {preview.Card}",
+                            _ => $"bygger till {BuildDescription(preview)} med {preview.Card}"
+                        };
+                        <p>@names[match.CurrentSeat] @action.</p>
+                    }
+                    else
+                    {
+                        <p class="thinking"><span></span>@names[match.CurrentSeat] spelar…</p>
+                    }
+                    @if (undoState is not null)
+                    {
+                        <button class="text-button undo-move" @onclick="UndoMove">Ångra drag</button>
+                    }
+                </div>
+            }
+            @if (lastComputerMoves.Count > 0)
+            {
+                <section class="computer-moves" aria-labelledby="computer-moves-heading">
+                    <h3 id="computer-moves-heading">Datorernas senaste drag</h3>
+                    <div class="computer-move-list">
+                        @foreach (var (result, action) in lastComputerMoves.OrderBy(entry => entry.Key).Select(entry => entry.Value))
+                        {
+                            <div @key="result.Player" class="computer-move">
+                                <div class="computer-move-heading">
+                                    <strong>@names[result.Player]</strong>
+                                    <span>@action@(result.SweepCancelled ? " · Tabbe kvittad" : result.Sweep ? " · Tabbe" : "")</span>
+                                </div>
+                                <div class="computer-move-cards">
+                                    <div class="move-card-group" role="group" aria-label="Spelat kort">
+                                        <PlayingCard Value="result.Move.Card" Mini="true" />
+                                    </div>
+                                    @if (result.Cards.Count > 1)
+                                    {
+                                        <div class="move-card-group table-move-cards" role="group" aria-label="Kort från bordet">
+                                            @foreach (var card in result.Cards.Where(card => card != result.Move.Card))
+                                            {
+                                                <PlayingCard Value="card" Mini="true" />
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </section>
+            }
+            <div class="below-table"><RulesCard /></div>
+        </section>
+
+        <aside class="sidebar" aria-label="Spelare och inställningar">
+            <section class="scoreboard">
+                <div class="section-title"><h2>Poängställning</h2></div>
+                <p class="sidebar-subtitle">Först till 16 poäng</p>
+                @if (match is { Deal.Finished: false, Deal.CardMajorityPoints: > 1 })
+                {
+                    <p class="card-majority-bonus">Flest kort ger @match.Deal.CardMajorityPoints poäng den här given.</p>
+                }
+                <div class="score-list">
+                    @for (var side = 0; side < playerCount; side++)
+                    {
+                        var active = match is { Deal.Finished: false } && match.CurrentSeat == side;
+                        <div class="score-row @(active ? "active" : "")">
+                            <span class="score-avatar" aria-hidden="true">@Avatar(side)</span>
+                            <div>
+                                <strong>@Name(side)</strong><small>@SideDetail(side)</small>
+                                @if (SideValueCards(side).ToArray() is { Length: > 0 } valueCards)
+                                {
+                                    <small>Värdekort</small>
+                                    <div class="score-cards" role="group" aria-label="Tagna värdekort">
+                                        @foreach (var card in valueCards)
+                                        {
+                                            <PlayingCard Value="card" Mini="true" />
+                                        }
+                                    </div>
+                                }
+                                @if (SideSweepCards(side).ToArray() is { Length: > 0 } sweeps)
+                                {
+                                    <small>Tabbar</small>
+                                    <div class="score-cards" role="group" aria-label="@($"{sweeps.Length} tabbar")">
+                                        @foreach (var card in sweeps)
+                                        {
+                                            <PlayingCard Value="card" Mini="true" />
+                                        }
+                                    </div>
+                                }
+                            </div>
+                            <span class="score-value">@(match?.Totals[side] ?? 0) <small>p</small></span>
+                        </div>
+                    }
+                </div>
+                <div class="scoreboard-footer"><span class="status-dot"></span>@(match is null ? "Redo att spela" : match.Finished ? "Spelet är slut" : $"Giv {match.DealNumber}")</div>
+            </section>
+
+            @if (match is null)
+            {
+                <section class="setup-card">
+                    <h2>Nytt spel</h2>
+                    <label for="player-count">Antal spelare</label>
+                    <select id="player-count" @bind="playerCount">
+                        <option value="2">2 spelare</option><option value="3">3 spelare</option><option value="4">4 spelare</option>
+                    </select>
+                    <label class="spaced" for="human-count">Människor</label>
+                    <select id="human-count" value="@HumanCount" @onchange="ChangeHumanCount">
+                        <option value="0">0</option><option value="1">1</option>
+                    </select>
+                    <div class="opponent-settings">
+                        @for (var index = 0; index < playerCount; index++)
+                        {
+                            var seat = index;
+                            <div class="opponent-setting">
+                                <div class="opponent-name"><label for="seat-@seat">@(seat < HumanCount ? $"Spelare {seat + 1}" : $"Dator {seat + 1 - HumanCount}")</label><input id="seat-@seat" type="text" maxlength="24" @bind="preferences[seat]" placeholder="@DefaultName(seat)" /></div>
+                                @if (seat >= HumanCount)
+                                {
+                                    <div><label for="strategy-@seat">Strategi</label>
+                                        <select id="strategy-@seat" @bind="strategies[seat]">
+                                            <option value="Optimerad">Optimerad</option><option value="Taktisk">Taktisk</option><option value="Direkt">Direkt</option><option value="Slump">Slump</option>
+                                            @if (customStrategy is not null)
+                                            {
+                                                <option value="Tränad">Tränad</option>
+                                            }
+                                        </select>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                    <button class="button primary start-button" @onclick="StartAsync">Starta spel</button>
+                </section>
+            }
+            else
+            {
+                <section class="history-card">
+                    <div class="section-title"><h3>Spelhistorik</h3><button class="text-button" @onclick="() => confirmReset = true">Avsluta spel</button></div>
+                    @if (confirmReset)
+                    {
+                        <div class="reset-confirmation"><p>Avsluta det pågående spelet?</p><button class="button secondary" @onclick="Reset">Avsluta</button><button class="button secondary" @onclick="() => confirmReset = false">Fortsätt spela</button></div>
+                    }
+                    <div class="history-list @(showHistory ? "expanded" : "")">
+                        @foreach (var item in history.Take(showHistory ? history.Count : 6))
+                        {
+                            <p>@item</p>
+                        }
+                    </div>
+                    @if (history.Count > 6)
+                    {
+                        <button class="text-button" @onclick="() => showHistory = !showHistory">@(showHistory ? "Visa senaste" : "Visa hela historiken")</button>
+                    }
+                </section>
+            }
+        </aside>
+    </main>
+</div>

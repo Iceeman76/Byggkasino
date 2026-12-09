@@ -1,0 +1,38 @@
+@if (OnSelect.HasDelegate)
+{
+    <button type="button" class="@Style" aria-label="@AccessibleName" aria-pressed="@Selected.ToString().ToLowerInvariant()" @onclick="OnSelect" @ondblclick="OnDoubleClick"
+            draggable="@OnDragStart.HasDelegate.ToString().ToLowerInvariant()" @ondragstart="OnDragStart" @ondragend="OnDragEnd"
+            @ondragover:preventDefault="OnDrop.HasDelegate" @ondrop="OnDrop">
+        <span class="card-corner" aria-hidden="true">@Value.Label</span><strong aria-hidden="true">@Value.Symbol</strong>
+        @if (Value.Points > 0 && InHand)
+        {
+            <span class="card-value" aria-hidden="true">@Value.HandValue</span>
+        }
+    </button>
+}
+else
+{
+    <span class="@Style" title="@AccessibleName">
+        <span class="card-corner">@Value.Label</span><strong>@Value.Symbol</strong>
+        @if (Value.Points > 0 && InHand)
+        {
+            <span class="card-value" aria-hidden="true">@Value.HandValue</span>
+        }
+    </span>
+}
+
+@code {
+    [Parameter] public Card Value { get; set; }
+    [Parameter] public bool Selected { get; set; }
+    [Parameter] public bool InHand { get; set; }
+    [Parameter] public bool Mini { get; set; }
+    [Parameter] public EventCallback OnSelect { get; set; }
+    [Parameter] public EventCallback OnDoubleClick { get; set; }
+    [Parameter] public EventCallback OnDragStart { get; set; }
+    [Parameter] public EventCallback OnDragEnd { get; set; }
+    [Parameter] public EventCallback OnDrop { get; set; }
+
+    private string Style => $"playing-card {(Value.IsRed ? "red" : "")} {(Value.Points > 0 ? "special-card" : "")} {(Selected ? "selected" : "")} {(Mini ? "mini-card" : "")}";
+
+    private string AccessibleName => $"{Value.Suit switch { Suit.Clubs => "Klöver", Suit.Diamonds => "Ruter", Suit.Hearts => "Hjärter", _ => "Spader" }} {Value.Label}{(InHand && Value.Points > 0 ? $", {Value.HandValue} ögon" : "")}";
+}

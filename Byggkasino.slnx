@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Byggkasino/Byggkasino.csproj" />
+  <Project Path="Byggkasino.Web/Byggkasino.Web.csproj" />
+  <Project Path="Byggkasino.Tests/Byggkasino.Tests.csproj" />
+  <Project Path="Simulator/Simulator.csproj" />
+</Solution>

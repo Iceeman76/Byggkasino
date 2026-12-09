@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "Byggkasino.Web": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "applicationUrl": "http://localhost:5177",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "Gateway__HttpsRedirection__Enabled": "false"
+      }
+    }
+  }
+}

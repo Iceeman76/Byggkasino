@@ -1,0 +1,274 @@
+using Byggkasino.Strategies;
+using Byggkasino.Training;
+using NUnit.Framework;
+
+namespace Byggkasino.Tests;
+
+public sealed class GameTests
+{
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(4)]
+    public void EveryCardIsAccountedForWhenAGameFinishes(int players)
+    {
+        var strategy = new RandomStrategy();
+        var cancellations = 0;
+
+        for (var seed = 0; seed < 100; seed++)
+        {
+            var random = new Random(seed);
+            var game = new Game(players, seed % players, random);
+            Assert.That(game.Table, Has.Count.EqualTo(4));
+
+            var turns = 0;
+            var sweeps = 0;
+            var sweepSide = -1;
+            int? lastCapture = null;
+            TurnResult? turn = null;
+            while (game.Finished is false)
+            {
+                var move = game.ChooseMove(strategy, random);
+                turn = game.Play(move);
+
+                if (move.Kind == MoveKind.Capture)
+                {
+                    lastCapture = turn.Player;
+
+                    if (turn.Sweep)
+                    {
+                        var side = turn.Player;
+                        var cancelsSweep = sweeps > 0 && side != sweepSide;
+                        Assert.That(turn.SweepCancelled, Is.EqualTo(cancelsSweep));
+                        Assert.That(game.SweepCards(turn.Player).Contains(move.Card), Is.EqualTo(cancelsSweep is false));
+                        sweeps += cancelsSweep ? -1 : 1;
+                        cancellations += cancelsSweep ? 1 : 0;
+                        sweepSide = cancelsSweep ? sweepSide : side;
+                        Assert.That(Enumerable.Range(0, players).Sum(game.Sweeps), Is.EqualTo(sweeps));
+                    }
+                }
+
+                turns++;
+            }
+
+            if (turn!.RemainingCards.Count > 0)
+            {
+                Assert.That(turn.RemainingCardsRecipient, Is.EqualTo(lastCapture ?? game.Dealer));
+                Assert.That(game.Captured(turn.RemainingCardsRecipient!.Value), Is.SupersetOf(turn.RemainingCards));
+            }
+
+            var cards = Enumerable.Range(0, players).SelectMany(game.Captured).ToArray();
+            Assert.That(turns, Is.EqualTo(48));
+            Assert.That(game.Packet, Is.EqualTo(12 / players));
+            Assert.That(cards, Is.EquivalentTo(Card.Deck));
+            var scores = game.Scores!;
+            Assert.That(scores, Has.Count.EqualTo(players));
+            var majorityPoints = scores.Sum(score => score.CardMajority + score.SpadeMajority);
+            Assert.That(scores.Sum(score => score.SpecialCards), Is.EqualTo(7));
+            Assert.That(scores.Sum(score => score.Total), Is.EqualTo(7 + majorityPoints + sweeps));
+        }
+
+        Assert.That(cancellations, Is.GreaterThan(0));
+    }
+
+    [Test]
+    public void TiedCardMajoritiesAccumulateUntilASideWinsTheBonus()
+    {
+        var random = new Random(8);
+        var match = new InteractiveGame(2, false, random) { PointTarget = 100 };
+        var strategy = new RandomStrategy();
+
+        for (var bonus = 1; bonus <= 3; bonus++)
+        {
+            Assert.That(match.Deal.CardMajorityPoints, Is.EqualTo(bonus));
+            var totalsBeforeDeal = match.Totals.ToArray();
+
+            while (match.Deal.Finished is false)
+            {
+                match.Play(match.Deal.ChooseMove(strategy, random));
+            }
+
+            var scores = match.Deal.Scores!;
+
+            if (bonus < 3)
+            {
+                Assert.That(scores.Select(score => score.Cards), Is.EqualTo(new[] { 26, 26 }));
+                Assert.That(scores.Select(score => score.CardMajority), Is.All.Zero);
+                Assert.That(match.NextCardMajorityPoints, Is.EqualTo(bonus + 1));
+            }
+            else
+            {
+                var winner = scores[0].Cards > scores[1].Cards ? 0 : 1;
+                var score = scores[winner];
+                var otherPoints = score.SpadeMajority + score.SpecialCards + score.Sweeps;
+                Assert.That(score.CardMajority, Is.EqualTo(3));
+                Assert.That(scores[1 - winner].CardMajority, Is.Zero);
+                Assert.That(match.Totals[winner] - totalsBeforeDeal[winner], Is.EqualTo(otherPoints + 3));
+                Assert.That(match.NextCardMajorityPoints, Is.EqualTo(1));
+            }
+
+            match.NextDeal();
+        }
+
+        Assert.That(match.Deal.CardMajorityPoints, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void FirstToSixteenUsesPointsForThreePlayers()
+    {
+        var random = new Random(715);
+        var match = new InteractiveGame(3, false, random) { PointTarget = 16 };
+        var strategy = new RandomStrategy();
+
+        while (match.Finished is false && match.DealNumber < 20)
+        {
+            while (match.Deal.Finished is false)
+            {
+                match.Play(match.Deal.ChooseMove(strategy, random));
+            }
+
+            var highScore = match.Totals.Max();
+            Assert.That(match.Finished, Is.EqualTo(highScore >= 16 && match.Totals.Count(score => score == highScore) == 1));
+
+            if (match.Finished is false)
+            {
+                match.NextDeal();
+                Assert.That(match.Deal.PlayerCount, Is.EqualTo(3));
+            }
+        }
+
+        Assert.That(match.Winners, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void MatchCopyCanReplayTheSameDealIndependentlyThroughScoring()
+    {
+        var random = new Random(8);
+        var match = new InteractiveGame(2, true, random);
+        var strategy = new RandomStrategy();
+
+        for (var turn = 0; turn < 7; turn++)
+        {
+            match.Play(match.Deal.ChooseMove(strategy, random));
+        }
+
+        var checkpoint = match.Copy();
+        var board = match.Deal.Table.ToArray();
+        var next = match.CurrentSeat;
+        var hand = match.Deal.Hand(match.Deal.CurrentPlayer).ToArray();
+        var moves = new List<Move>();
+
+        while (match.Deal.Finished is false)
+        {
+            var move = match.Deal.ChooseMove(strategy, random);
+            moves.Add(move);
+            match.Play(move);
+        }
+
+        Assert.That(checkpoint.Finished, Is.False);
+        Assert.That(checkpoint.CurrentSeat, Is.EqualTo(next));
+        Assert.That(checkpoint.Deal.Table, Is.EqualTo(board));
+        Assert.That(checkpoint.Deal.Hand(checkpoint.Deal.CurrentPlayer), Is.EqualTo(hand));
+        Assert.That(checkpoint.Totals, Is.All.Zero);
+
+        foreach (var move in moves)
+        {
+            checkpoint.Play(move);
+        }
+
+        Assert.That(checkpoint.Deal.Scores, Is.EqualTo(match.Deal.Scores));
+        Assert.That(checkpoint.Totals, Is.EqualTo(match.Totals));
+        Assert.That(checkpoint.Winners, Is.EqualTo(match.Winners));
+
+        for (var player = 0; player < match.Deal.PlayerCount; player++)
+        {
+            Assert.That(checkpoint.Deal.Captured(player), Is.EqualTo(match.Deal.Captured(player)));
+            Assert.That(checkpoint.Deal.SweepCards(player), Is.EqualTo(match.Deal.SweepCards(player)));
+        }
+    }
+
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(4)]
+    public void InteractiveMatchRotatesDealerAndReturnsGlobalSeat(int players)
+    {
+        var random = new Random(715);
+        var strategy = new WeightedStrategy(PlayerStrategies.OptimizedFor(players));
+        var match = new InteractiveGame(players, false, random);
+        var dealer = match.Seat(match.Deal.Dealer);
+        while (match.Deal.Finished is false)
+        {
+            var seat = match.CurrentSeat;
+            Assert.That(match.Play(match.Deal.ChooseMove(strategy, random)).Player, Is.EqualTo(seat));
+        }
+
+        Assert.That(match.Totals.Sum(), Is.EqualTo(match.Deal.Scores!.Sum(score => score.Total)));
+        match.NextDeal();
+        Assert.That(match.Seat(match.Deal.Dealer), Is.EqualTo((dealer + 1) % players));
+        Assert.That(match.DealNumber, Is.EqualTo(2));
+
+        while (match.Finished is false && match.DealNumber < 20)
+        {
+            while (match.Deal.Finished is false)
+            {
+                match.Play(match.Deal.ChooseMove(strategy, random));
+            }
+
+            if (match.Finished is false)
+            {
+                match.NextDeal();
+            }
+        }
+
+        Assert.That(match.Winners, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void ComputerCandidatesAgreeWithDirectValidationOnSmallBoards()
+    {
+        var random = new Random(5407);
+        var game = new Game(4, 0, random);
+
+        while (game.Finished is false)
+        {
+            if (game.Table.Count <= 8)
+            {
+                var manual = Enumerable.Range(0, 1 << game.Table.Count).SelectMany(selection =>
+                    game.Hand(game.CurrentPlayer).SelectMany(card => game.MatchingMoves(card, (ulong)selection)));
+                Assert.That(game.MoveCandidates, Is.EquivalentTo(manual));
+            }
+
+            game.Play(game.ChooseMove(new RandomStrategy(), random));
+        }
+    }
+
+    [Test]
+    public void StrategyTrainingIsReproducibleAndJsonRoundTrips()
+    {
+        var first = new GeneticOptimizer(2, 4, 202).Step();
+        var second = new GeneticOptimizer(2, 4, 202).Step();
+
+        Assert.That(first, Is.EqualTo(second));
+        Assert.That(StrategyFile.Read(StrategyFile.Write(first.Parameters)), Is.EqualTo(first.Parameters));
+        Assert.That(() => StrategyFile.Read("{}"), Throws.TypeOf<System.Text.Json.JsonException>());
+    }
+
+    [Test]
+    public async Task FourStrategiesSimulateIndividualMatchesToSixteen()
+    {
+        var participants = Enumerable.Range(1, 4)
+            .Select(player => ($"Strategi {player}", (IPlayerStrategy)new RandomStrategy())).ToArray();
+        var reportedMatches = 0;
+        var first = await StrategyTournament.RunMatchesAsync(participants, 1, 615, (count, _) =>
+        {
+            reportedMatches = count;
+
+            return Task.CompletedTask;
+        });
+        var repeated = await StrategyTournament.RunMatchesAsync(participants, 1, 615, (_, _) => Task.CompletedTask);
+
+        Assert.That(reportedMatches, Is.EqualTo(1));
+        Assert.That(first, Is.EqualTo(repeated));
+        Assert.That(first.Select(standing => standing.Wins), Is.EqualTo(new[] { 1, 0, 0, 0 }));
+        Assert.That(first[0].AveragePoints, Is.GreaterThanOrEqualTo(16));
+    }
+}
