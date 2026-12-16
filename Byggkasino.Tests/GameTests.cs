@@ -15,7 +15,7 @@ public sealed class GameTests
         game.Play(new Move(new Card(Suit.Spades, 9), MoveKind.Build, 2, 11));
         game.Play(new Move(new Card(Suit.Hearts, 6), MoveKind.Trail));
         var builds = game.Table.Where(entry => entry is { Owner: 0, Value: 11 }).ToArray();
-        Assert.That(builds.Select(build => build.Parts), Is.EqualTo(new[] { 1, 1 }));
+        Assert.That(builds.Select(build => build.Parts), Is.EqualTo([1, 1]));
 
         game.Play(new Move(new Card(Suit.Clubs, 11), MoveKind.Trail));
 
@@ -24,7 +24,7 @@ public sealed class GameTests
         Assert.That(combined.Cards, Is.EquivalentTo(builds.SelectMany(build => build.Cards)));
 
         game.Play(game.MoveCandidates.First(move => move.Kind is MoveKind.Trail));
-        var selection = 1UL << Array.IndexOf(game.Table.ToArray(), combined);
+        var selection = 1UL << Array.IndexOf([.. game.Table], combined);
         var jack = game.Hand(0).Single();
 
         Assert.That(game.Play(new Move(jack, MoveKind.Capture, selection)).Cards, Is.EquivalentTo(combined.Cards.Append(jack)));
@@ -36,8 +36,8 @@ public sealed class GameTests
         var draw = OpeningDraw.Draw(4, new Random(1));
 
         Assert.That(draw.Rounds, Has.Count.EqualTo(2));
-        Assert.That(draw.Rounds[0].Select(card => card.Seat), Is.EqualTo(new[] { 0, 1, 2, 3 }));
-        Assert.That(draw.Rounds[1].Select(card => card.Seat), Is.EqualTo(new[] { 0, 2 }));
+        Assert.That(draw.Rounds[0].Select(card => card.Seat), Is.EqualTo([0, 1, 2, 3]));
+        Assert.That(draw.Rounds[1].Select(card => card.Seat), Is.EqualTo([0, 2]));
         Assert.That(draw.Rounds.SelectMany(round => round).Select(card => card.Card), Is.Unique);
         Assert.That(draw.Dealer, Is.EqualTo(0));
     }
@@ -51,7 +51,7 @@ public sealed class GameTests
         var jack = new Card(Suit.Clubs, 11);
         var capture = new Move(jack, MoveKind.Capture, 0b11);
 
-        Assert.That(game.Table.Select(entry => (entry.Value, entry.Parts, entry.Owner)), Is.EqualTo(new[] { (7, 1, 0), (4, 1, 1) }));
+        Assert.That(game.Table.Select(entry => (entry.Value, entry.Parts, entry.Owner)), Is.EqualTo([(7, 1, 0), (4, 1, 1)]));
         Assert.That(game.MatchingMoves(jack, 0b01), Does.Not.Contain(new Move(jack, MoveKind.Capture, 0b01)));
         Assert.That(game.MatchingMoves(jack, capture.Selection), Does.Contain(capture));
         Assert.That(game.MoveCandidates, Does.Contain(capture));
@@ -60,7 +60,7 @@ public sealed class GameTests
 
         Assert.That(turn.Sweep, Is.True);
         Assert.That(game.Table, Is.Empty);
-        Assert.That(game.SweepCards(0), Is.EqualTo(new[] { jack }));
+        Assert.That(game.SweepCards(0), Is.EqualTo([jack]));
     }
 
     [TestCase(2)]
@@ -148,7 +148,7 @@ public sealed class GameTests
 
             if (bonus < 3)
             {
-                Assert.That(scores.Select(score => score.Cards), Is.EqualTo(new[] { 26, 26 }));
+                Assert.That(scores.Select(score => score.Cards), Is.EqualTo([26, 26]));
                 Assert.That(scores.Select(score => score.CardMajority), Is.All.Zero);
                 Assert.That(match.NextCardMajorityPoints, Is.EqualTo(bonus + 1));
             }
@@ -325,7 +325,7 @@ public sealed class GameTests
 
         Assert.That(reportedMatches, Is.EqualTo(1));
         Assert.That(first, Is.EqualTo(repeated));
-        Assert.That(first.Select(standing => standing.Wins), Is.EqualTo(new[] { 1, 0, 0, 0 }));
+        Assert.That(first.Select(standing => standing.Wins), Is.EqualTo([1, 0, 0, 0]));
         Assert.That(first[0].AveragePoints, Is.GreaterThanOrEqualTo(16));
     }
 }
