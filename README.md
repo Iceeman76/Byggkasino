@@ -18,7 +18,7 @@ The interface is in Swedish. Select a hand card and the table cards or builds yo
 
 ### Setup and dealing
 
-Use a standard 52-card deck. The first dealer is chosen at random. The player to the dealer's left starts, and play continues clockwise.
+Use a standard 52-card deck. Before the first deal, each player draws a card. The highest card deals, with aces high. Players tied for highest draw again. The player to the dealer's left starts, and play continues clockwise.
 
 At the start of each deal, each player receives four cards and four more are placed face up on the table. When everyone has played all four hand cards, each player receives another four from the remaining deck. The table carries over between these rounds. The deal ends when the deck and all hands are empty. The dealer rotates clockwise between deals.
 
@@ -41,7 +41,7 @@ Play exactly one card from your hand. You can capture table cards, make or exten
 #### Capture
 
 - Take a loose card or a group of loose cards whose values add up to the capture value of your hand card. A seven can take a loose seven and also a separate three plus four in the same turn. Each table card can belong to only one group.
-- You can combine a simple build with loose cards in the same capture group. A jack can take an eight build and a loose three together.
+- Loose cards and simple builds can belong to the same capture group. A jack can take a seven build and a four build together, or an eight build and a loose three.
 - A build with several parts is captured as a unit. You can match either the value of one part or the total value of all its parts. For example, a **2 × 6** build can be taken with a six or a queen.
 - Put the played card and everything it captured in your own pile. You can choose which eligible cards or groups to take.
 
@@ -50,7 +50,7 @@ Play exactly one card from your hand. You can capture table cards, make or exten
 - A simple build is one group of cards with a declared value. A build with several parts has the same value in every part. For example, playing a seven on a loose seven can make **2 × 7** if you keep another seven as cover, or a simple **14** if you keep an ace as cover.
 - Keep a card on hand whose capture value matches the declared value whenever you create, raise, or leave one of your builds on the table. An opponent can capture or build on it too.
 - Raise a simple build by adding your played card and any loose table cards needed to reach the new value. For example, add a seven and a loose ace to a five build to make thirteen. A loose king can form a second part, making **2 × 13**, if you keep a king in hand.
-- To raise a double build, add your played card to one part and a loose table card of the same building value to the other. For example, two twos can raise **2 × 13** to **2 × 15** if you keep *lillan* in hand. You can also extend an existing build by adding another part of the same value.
+- To raise a double build, add your played card to one part and a loose table card of the same building value to the other. For example, two aces can raise **2 × 13** to **2 × 14** if you keep another ace in hand. You can also extend an existing build by adding another part of the same value. A single *storan* covers both parts of a **2 × 16** build such as nine plus seven and ten plus six.
 
 ### Sweeps and the end of a deal
 

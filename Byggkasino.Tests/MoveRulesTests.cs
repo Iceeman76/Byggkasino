@@ -5,6 +5,18 @@ namespace Byggkasino.Tests;
 public sealed class MoveRulesTests
 {
     [Test]
+    public void AceCanCaptureItsBuildAndSevenPlusFivePlusTwo()
+    {
+        var ace = new Card(Suit.Clubs, 1);
+        var build = new TableEntry([new(Suit.Clubs, 13), new(Suit.Hearts, 1)], 14, 1, 0, 0);
+        var rules = new MoveRules([Loose(10, Suit.Spades), Loose(7), build, Loose(5, Suit.Spades), Loose(2)], [ace], 0, false);
+        var capture = new Move(ace, MoveKind.Capture, 0b11110);
+
+        Assert.That(rules.MatchingMoves(ace, capture.Selection), Is.EqualTo(new[] { capture }));
+        Assert.That(rules.CandidateMoves(), Does.Contain(capture));
+    }
+
+    [Test]
     public void CaptureCanCombineDisjointGroupsAndMatchingBuild()
     {
         var played = new Card(Suit.Hearts, 7);
@@ -136,18 +148,45 @@ public sealed class MoveRulesTests
         Assert.That(rules.CandidateMoves(), Does.Contain(build));
     }
 
-    [Test]
-    public void DoubleBuildCanBeRaisedWithSameBuildValueFromHandAndTable()
+    [TestCase(14, Suit.Spades, 1)]
+    [TestCase(15, Suit.Spades, 2)]
+    [TestCase(16, Suit.Diamonds, 10)]
+    public void AValueCardCanCoverARaisedDoubleBuild(int target, Suit coverSuit, int coverRank)
     {
-        var played = new Card(Suit.Hearts, 2);
+        var played = new Card(Suit.Hearts, target - 13);
         var doubleBuild = new TableEntry([new(Suit.Clubs, 10), new(Suit.Clubs, 3), new(Suit.Diamonds, 13)], 13, 2, 1, 1);
-        var rules = new MoveRules([doubleBuild, Loose(2), Loose(1), Loose(1, Suit.Hearts)], [played, new Card(Suit.Spades, 2)], 0, false);
-        var raised = new Move(played, MoveKind.Build, 0b0011, 15);
+        var rules = new MoveRules([doubleBuild, Loose(played.Rank), Loose(7), Loose(7, Suit.Diamonds)], [played, new Card(coverSuit, coverRank)], 0, false);
+        var raised = new Move(played, MoveKind.Build, 0b0011, target);
 
-        Assert.That(rules.MatchingMoves(played, 0b0011), Is.EqualTo(new[] { raised }));
+        Assert.That(rules.MatchingMoves(played, raised.Selection), Does.Contain(raised));
         Assert.That(rules.CandidateMoves(), Does.Contain(raised));
         Assert.That(rules.MatchingMoves(played, 0b0001), Is.Empty);
         Assert.That(rules.MatchingMoves(played, 0b1101), Is.Empty);
+    }
+
+    [TestCase(14, Suit.Spades, 1)]
+    [TestCase(15, Suit.Spades, 2)]
+    [TestCase(16, Suit.Diamonds, 10)]
+    public void OneValueCardCoversBothPartsOfADoubleBuild(int target, Suit coverSuit, int coverRank)
+    {
+        var played = new Card(Suit.Hearts, 7);
+        var cover = new Card(coverSuit, coverRank);
+        var tableRank = target - played.Rank;
+        var existingBuild = new TableEntry([new(Suit.Spades, 7), new(Suit.Diamonds, tableRank)], target, 1, 1, 1);
+        var rules = new MoveRules([Loose(tableRank), Loose(10), Loose(target - 10), existingBuild], [played, cover], 0, false);
+        var build = new Move(played, MoveKind.Build, 0b0001, target);
+        var fromLooseCards = new Move(played, MoveKind.Build, 0b0111, target);
+        var extension = new Move(played, MoveKind.Build, 0b1001, target);
+
+        Assert.That(rules.MatchingMoves(played, build.Selection), Does.Contain(build));
+        Assert.That(rules.MatchingMoves(played, fromLooseCards.Selection), Does.Contain(fromLooseCards));
+        Assert.That(rules.MatchingMoves(played, extension.Selection), Does.Contain(extension));
+        Assert.That(rules.CandidateMoves(), Does.Contain(build).And.Contain(fromLooseCards).And.Contain(extension));
+
+        var doubleBuild = new TableEntry([new(Suit.Clubs, tableRank), played, new(Suit.Clubs, 10), new(Suit.Clubs, target - 10)], target, 2, 0, 0);
+        var captureRules = new MoveRules([doubleBuild], [cover], 0, false);
+
+        Assert.That(captureRules.MatchingMoves(cover, 1), Is.EqualTo(new[] { new Move(cover, MoveKind.Capture, 1) }));
     }
 
     [Test]

@@ -4,8 +4,8 @@ namespace Byggkasino;
 
 public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Card> hand, int player, bool partners)
 {
-    private readonly Dictionary<int, IReadOnlyList<ulong>> groupsByValue = [];
-    private readonly Dictionary<int, IReadOnlyList<ulong>> combinationsByValue = [];
+    private readonly Dictionary<(int Value, bool IncludeSimpleBuilds), IReadOnlyList<ulong>> groupsByValue = [];
+    private readonly Dictionary<(int Value, bool IncludeSimpleBuilds), IReadOnlyList<ulong>> combinationsByValue = [];
 
     public IEnumerable<Move> MatchingMoves(Card card, ulong selection)
     {
@@ -55,54 +55,7 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
             return CanPartition(free, value);
         }
 
-        if (incomplete.Any(entry => entry.Parts is not 1 || entry.Value >= value) || free.Any(rank => rank > value))
-        {
-            return false;
-        }
-
-        var gaps = incomplete.Select(entry => value - entry.Value).OrderDescending().ToArray();
-        var remainder = free.Sum() - gaps.Sum();
-
-        if (remainder < 0 || remainder % value is not 0)
-        {
-            return false;
-        }
-
-        var ordered = free.OrderDescending().ToArray();
-
-        return Fill(0, gaps[0], 0, (1UL << ordered.Length) - 1);
-
-        bool Fill(int group, int needed, int start, ulong available)
-        {
-            if (needed == 0)
-            {
-                return group + 1 == gaps.Length
-                    ? CanPartition(SelectedIndices(available).Select(index => ordered[index]).ToArray(), value)
-                    : Fill(group + 1, gaps[group + 1], 0, available);
-            }
-
-            var previous = 0;
-
-            for (var index = start; index < ordered.Length; index++)
-            {
-                var bit = 1UL << index;
-                var rank = ordered[index];
-
-                if ((available & bit) == 0 || rank > needed || rank == previous)
-                {
-                    continue;
-                }
-
-                if (Fill(group, needed - rank, index + 1, available ^ bit))
-                {
-                    return true;
-                }
-
-                previous = rank;
-            }
-
-            return false;
-        }
+        return incomplete.All(entry => entry.Parts is 1) && CanPartition([.. free, .. incomplete.Select(entry => entry.Value)], value);
     }
 
     private static bool CanRaise(TableEntry build, int[] free, int playedValue, int target)
@@ -280,58 +233,27 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
     private IEnumerable<ulong> CaptureSelections(int value)
     {
         ulong matchingBuilds = 0;
+        var includeSimpleBuilds = false;
+
         for (var index = 0; index < table.Count; index++)
         {
-            if (table[index].IsBuild && table[index].CanBeCapturedWith(value))
+            var entry = table[index];
+
+            if (entry.IsBuild && entry.CanBeCapturedWith(value))
             {
                 matchingBuilds |= 1UL << index;
             }
-        }
-
-        var freeCombinations = FreeCombinations(value);
-        HashSet<ulong> seen = [];
-
-        foreach (var partial in PartialSelections(0, 0))
-        {
-            foreach (var free in freeCombinations)
+            else if (entry.Parts is 1 && entry.Value < value)
             {
-                if ((partial & free) is not 0 || seen.Add(partial | free) is false)
-                {
-                    continue;
-                }
-
-                foreach (var capture in IncludeOptional(partial | free, matchingBuilds))
-                {
-                    yield return capture;
-                }
+                includeSimpleBuilds = true;
             }
         }
 
-        IEnumerable<ulong> PartialSelections(int start, ulong selection)
+        foreach (var combination in GroupCombinations(value, includeSimpleBuilds))
         {
-            yield return selection;
-
-            for (var index = start; index < table.Count; index++)
+            foreach (var capture in IncludeOptional(combination, matchingBuilds))
             {
-                var entry = table[index];
-
-                if (entry.Parts is not 1 || entry.Value >= value)
-                {
-                    continue;
-                }
-
-                foreach (var group in FreeGroups(value - entry.Value))
-                {
-                    if ((group & selection) is not 0)
-                    {
-                        continue;
-                    }
-
-                    foreach (var extra in PartialSelections(index + 1, selection | group | (1UL << index)))
-                    {
-                        yield return extra;
-                    }
-                }
+                yield return capture;
             }
         }
     }
@@ -348,8 +270,8 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
 
         var ownCover = hand.Any(other => other != card && other.HandValue == value);
         var matchingBuilds = MatchingBuilds(value);
-        var freeCombinations = FreeCombinations(value);
-        var bases = difference == 0 ? new[] { 0UL } : FreeGroups(difference);
+        var freeCombinations = GroupCombinations(value);
+        var bases = difference == 0 ? new[] { 0UL } : Groups(difference);
 
         foreach (var basis in bases)
         {
@@ -392,8 +314,8 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
                 var additions = entry.Parts switch
                 {
                     1 when missing == 0 => [0UL],
-                    1 => FreeGroups(missing),
-                    2 when missing == 0 => FreeGroups(card.Rank).Where(group => BitOperations.IsPow2(group)),
+                    1 => Groups(missing),
+                    2 when missing == 0 => Groups(card.Rank).Where(group => BitOperations.IsPow2(group)),
                     _ => Enumerable.Empty<ulong>()
                 };
 
@@ -448,14 +370,16 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
         }
     }
 
-    private IReadOnlyList<ulong> FreeCombinations(int value)
+    private IReadOnlyList<ulong> GroupCombinations(int value, bool includeSimpleBuilds = false)
     {
-        if (combinationsByValue.TryGetValue(value, out var cached))
+        var key = (value, includeSimpleBuilds);
+
+        if (combinationsByValue.TryGetValue(key, out var cached))
         {
             return cached;
         }
 
-        var groups = FreeGroups(value);
+        var groups = Groups(value, includeSimpleBuilds);
         List<ulong> combinations = [0];
         HashSet<ulong> seen = [0];
 
@@ -472,21 +396,23 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
             }
         }
 
-        combinationsByValue.Add(value, combinations);
+        combinationsByValue.Add(key, combinations);
 
         return combinations;
     }
 
-    private IReadOnlyList<ulong> FreeGroups(int value)
+    private IReadOnlyList<ulong> Groups(int value, bool includeSimpleBuilds = false)
     {
-        if (groupsByValue.TryGetValue(value, out var cached))
+        var key = (value, includeSimpleBuilds);
+
+        if (groupsByValue.TryGetValue(key, out var cached))
         {
             return cached;
         }
 
         List<ulong> result = [];
         Search(0, value, 0);
-        groupsByValue.Add(value, result);
+        groupsByValue.Add(key, result);
 
         return result;
 
@@ -502,7 +428,7 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
             {
                 var entry = table[index];
 
-                if (entry.IsBuild is false && entry.Value <= remaining)
+                if (entry.Value <= remaining && (entry.IsBuild is false || (includeSimpleBuilds && entry.Parts is 1 && entry.Value < value)))
                 {
                     Search(index + 1, remaining - entry.Value, selection | (1UL << index));
                 }

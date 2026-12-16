@@ -27,7 +27,7 @@ public sealed class Game
 
         Dealer = dealer;
         PlayerCount = playerCount;
-        CurrentPlayer = (dealer + 1) % playerCount;
+        CurrentPlayer = OpeningPlayer;
         deck = [.. Card.Deck];
         hands = CreatePiles(playerCount);
         captured = CreatePiles(playerCount);
@@ -66,6 +66,7 @@ public sealed class Game
 
     public int Dealer { get; }
     public int PlayerCount { get; }
+    public int OpeningPlayer => (Dealer + 1) % PlayerCount;
     public int CurrentPlayer { get; private set; }
     public int Packet { get; private set; }
     public int PacketCount => 12 / PlayerCount;
@@ -77,7 +78,7 @@ public sealed class Game
     public IReadOnlyList<Move> MoveCandidates => moveCandidates ??= Finished ? [] : Array.AsReadOnly(Rules().CandidateMoves().ToArray());
 
     public IEnumerable<Move> MatchingMoves(Card card, ulong selection) => Finished ? [] : Rules().MatchingMoves(card, selection);
-    public TableEntry PreviewBuild(Move move) => Rules().CreateBuild(move);
+    public TableEntry PreviewBuild(Move move) => Rules().CreateBuild(IncludeCoveredBuilds(move));
 
     public IReadOnlyList<Card> Hand(int player) => handViews[player];
     public IReadOnlyList<Card> Captured(int player) => capturedViews[player];
@@ -110,8 +111,9 @@ public sealed class Game
         }
 
         var player = CurrentPlayer;
-        var build = move.Kind == MoveKind.Build ? PreviewBuild(move) : null;
-        var indices = MoveRules.SelectedIndices(move.Selection).ToArray();
+        var playedMove = move.Kind is MoveKind.Build ? IncludeCoveredBuilds(move) : move;
+        var build = move.Kind is MoveKind.Build ? Rules().CreateBuild(playedMove) : null;
+        var indices = MoveRules.SelectedIndices(playedMove.Selection).ToArray();
         var cards = indices.SelectMany(index => table[index].Cards).Append(move.Card).ToArray();
         hands[player].Remove(move.Card);
         publicCards.Add(move.Card);
@@ -143,6 +145,7 @@ public sealed class Game
                 break;
         }
 
+        CombineCoveredBuilds(player, move.Card.HandValue);
         var result = new TurnResult(player, move, Array.AsReadOnly(cards), sweep) { SweepCancelled = sweepCancelled };
 
         if (RemainingDeck == 0 && hands.All(hand => hand.Count == 0) && table.Count > 0)
@@ -153,6 +156,51 @@ public sealed class Game
         Advance();
 
         return result;
+    }
+
+    private Move IncludeCoveredBuilds(Move move)
+    {
+        if (hands[CurrentPlayer].Count(card => card != move.Card && card.HandValue == move.BuildValue) is not 1)
+        {
+            return move;
+        }
+
+        var selection = move.Selection;
+
+        for (var index = 0; index < table.Count; index++)
+        {
+            var entry = table[index];
+
+            if (entry.Owner == CurrentPlayer && entry.Value == move.BuildValue)
+            {
+                selection |= 1UL << index;
+            }
+        }
+
+        return move with { Selection = selection };
+    }
+
+    private void CombineCoveredBuilds(int player, int value)
+    {
+        if (hands[player].Count(card => card.HandValue == value) is not 1)
+        {
+            return;
+        }
+
+        var indices = Enumerable.Range(0, table.Count).Where(index => table[index].Owner == player && table[index].Value == value).ToArray();
+
+        if (indices.Length < 2)
+        {
+            return;
+        }
+
+        var builds = indices.Select(index => table[index]).ToArray();
+        table[indices[0]] = builds[0] with { Cards = Array.AsReadOnly(builds.SelectMany(build => build.Cards).ToArray()), Parts = builds.Sum(build => build.Parts) };
+
+        foreach (var index in indices.Skip(1).Reverse())
+        {
+            table.RemoveAt(index);
+        }
     }
 
     private static List<Card>[] CreatePiles(int count) => Enumerable.Range(0, count).Select(_ => new List<Card>()).ToArray();

@@ -1,8 +1,7 @@
 @if (OnSelect.HasDelegate)
 {
     <button type="button" class="@Style" aria-label="@AccessibleName" aria-pressed="@Selected.ToString().ToLowerInvariant()" @onclick="OnSelect" @ondblclick="OnDoubleClick"
-            draggable="@OnDragStart.HasDelegate.ToString().ToLowerInvariant()" @ondragstart="OnDragStart" @ondragend="OnDragEnd"
-            @ondragover:preventDefault="OnDrop.HasDelegate" @ondrop="OnDrop">
+            draggable="@((OnDragStart.HasDelegate || BoardEntry.HasValue).ToString().ToLowerInvariant())" data-can-lay-out="@(CanLayOut ? "" : null)" data-card-suit="@(OnDragStart.HasDelegate ? (int?)Value.Suit : null)" data-card-rank="@(OnDragStart.HasDelegate ? Value.Rank : (int?)null)" data-board-entry="@BoardEntry" data-board-slot="@BoardSlot" data-board-x="@BoardX" data-board-y="@BoardY" @ondragstart="OnDragStart">
         <span class="card-corner" aria-hidden="true">@Value.Label</span><strong aria-hidden="true">@Value.Symbol</strong>
         @if (Value.Points > 0 && InHand)
         {
@@ -12,7 +11,7 @@
 }
 else
 {
-    <span class="@Style" title="@AccessibleName">
+    <span class="@Style" title="@AccessibleName" data-board-slot="@BoardSlot" data-board-x="@BoardX" data-board-y="@BoardY">
         <span class="card-corner">@Value.Label</span><strong>@Value.Symbol</strong>
         @if (Value.Points > 0 && InHand)
         {
@@ -26,11 +25,14 @@ else
     [Parameter] public bool Selected { get; set; }
     [Parameter] public bool InHand { get; set; }
     [Parameter] public bool Mini { get; set; }
+    [Parameter] public bool CanLayOut { get; set; }
+    [Parameter] public int? BoardEntry { get; set; }
+    [Parameter] public int? BoardSlot { get; set; }
+    [Parameter] public int? BoardX { get; set; }
+    [Parameter] public int? BoardY { get; set; }
     [Parameter] public EventCallback OnSelect { get; set; }
     [Parameter] public EventCallback OnDoubleClick { get; set; }
     [Parameter] public EventCallback OnDragStart { get; set; }
-    [Parameter] public EventCallback OnDragEnd { get; set; }
-    [Parameter] public EventCallback OnDrop { get; set; }
 
     private string Style => $"playing-card {(Value.IsRed ? "red" : "")} {(Value.Points > 0 ? "special-card" : "")} {(Selected ? "selected" : "")} {(Mini ? "mini-card" : "")}";
 

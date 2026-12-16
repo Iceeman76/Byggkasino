@@ -6,11 +6,18 @@
   <meta name="theme-color" content="#080d17">
   <base href="/">
   <title>Byggkasino</title>
-  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/app.css?v=4">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
 </head>
 <body>
-  <div id="app"><main class="loading-screen"><span aria-hidden="true">♠</span><h1>Byggkasino</h1><p>Laddar spelbordet…</p></main></div>
+  <div id="app">
+    <main class="loading-screen">
+      <span aria-hidden="true">♠</span>
+      <h1>Byggkasino</h1>
+      <p id="loading-message">Laddar spelbordet…</p>
+      <progress max="100" aria-labelledby="loading-message"></progress>
+    </main>
+  </div>
   <div id="blazor-error-ui" role="alert">Ett fel uppstod. <a href="">Ladda om</a></div>
   <script src="js/game.js"></script>
   <script src="_framework/blazor.webassembly.js"></script>

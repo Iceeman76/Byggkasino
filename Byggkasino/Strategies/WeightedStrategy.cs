@@ -30,6 +30,7 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
 
         var nextHandSize = context.NextPlayerHandSize ?? context.OpponentHandSize;
         var assessSweeps = parameters.OpponentSweep > 0 && context.LastTurn is false && nextHandSize > 0;
+        var capturableValueCards = context.LegalMoves.Where(move => move.Kind is MoveKind.Capture && move.Card.Points > 0).Select(move => move.Card).ToHashSet();
         var sweepRisks = new Dictionary<(MoveKind Kind, ulong Selection, int AddedValue), double>();
         var best = context.LegalMoves[0];
         var bestValue = double.NegativeInfinity;
@@ -37,6 +38,11 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
 
         foreach (var move in context.LegalMoves)
         {
+            if (move.Kind is MoveKind.Trail && capturableValueCards.Contains(move.Card))
+            {
+                continue;
+            }
+
             var selected = move.Selection;
             var selectedWeight = 0.0;
             var totalBuildValue = move.Card.Rank;

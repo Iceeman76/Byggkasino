@@ -17,7 +17,31 @@
                             <span class="last-round-label">Sistan</span>
                         }
                     </div>
-                    @if (match is null)
+                    @if (openingDraw is { } draw)
+                    {
+                        <div class="welcome-table opening-draw">
+                            <h2>Vem ger första given?</h2>
+                            @for (var roundIndex = 0; roundIndex < draw.Rounds.Count; roundIndex++)
+                            {
+                                if (roundIndex > 0)
+                                {
+                                    <h3>Omdragning @(roundIndex)</h3>
+                                }
+                                <div class="opening-cards">
+                                    @foreach (var drawn in draw.Rounds[roundIndex])
+                                    {
+                                        <div class="opening-card">
+                                            <PlayingCard Value="drawn.Card" />
+                                            <span>@names[drawn.Seat]</span>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                            <p role="status"><strong>@names[draw.Dealer] ger första given.</strong></p>
+                            <button class="button primary deal-button" @onclick="StartAsync">Ge kort</button>
+                        </div>
+                    }
+                    else if (match is null)
                     {
                         <div class="welcome-table">
                             <div class="decorative-cards" aria-hidden="true">
@@ -63,58 +87,71 @@
                     }
                     else
                     {
-                        <div class="active-table">
+                        <div class="active-table" @ref="activeTable" data-dealing="@(dealRender is null ? null : match.Deal.Packet == 1 ? "opening" : "hand")" data-deal-sound="@(sound ? "true" : "false")">
                             <div class="turn-heading">
                                 <span class="avatar" aria-hidden="true">@Avatar(match.CurrentSeat)</span>
                                 <div><p class="eyebrow light">@(IsHumanTurn ? "MÄNNISKANS TUR" : "DATORNS TUR")</p><h2>@names[match.CurrentSeat]</h2></div>
-                                <div class="turn-score"><strong>@match.Deal.RemainingDeck</strong><span>kort i leken</span></div>
                             </div>
-                            <div class="card-zone">
+                            <span class="card-back dealer-deck" aria-hidden="true"></span>
+                            <div class="turn-score"><strong>@match.Deal.RemainingDeck</strong><span>kort i leken</span></div>
+                            <div class="card-zone board-zone">
                                 <h3>På bordet</h3>
                                 <div class="card-row board @(resolvingComputerMove ? "resolving-computer-move" : "")"
                                      data-computer-move="@computerPreview?.Kind.ToString().ToLowerInvariant()"
                                      data-fast-preview="@((turbo && firstTurnOfDeal is false).ToString().ToLowerInvariant())">
-                                    @for (var index = 0; index < match.Deal.Table.Count; index++)
-                                    {
-                                        var entry = match.Deal.Table[index];
-                                        var slot = index;
-                                        var selected = (((computerPreview?.Selection ?? selection) >> index) & 1UL) is not 0;
-                                        if (entry.IsBuild)
-                                        {
-                                            <button @key="entry" type="button" class="build-card @(selected ? "selected" : "")" disabled="@(!CanChoose)" aria-pressed="@selected.ToString().ToLowerInvariant()" @onclick="() => ToggleEntry(slot)" @ondragover:preventDefault="CanChoose" @ondrop="() => DropOnEntryAsync(slot)">
-                                                <strong class="build-value">@(entry.Parts > 1 ? $"{entry.Parts} × {entry.Value}" : $"Bygge {entry.Value}")</strong>
-                                                <span class="build-cards">
-                                                    @foreach (var card in entry.Cards)
-                                                    {
-                                                        <PlayingCard @key="card" Value="card" Mini="true" />
-                                                    }
-                                                </span>
-                                                <small>@names[match.Seat(entry.Owner)]</small>
-                                            </button>
-                                        }
-                                        else if (CanChoose)
-                                        {
-                                            <PlayingCard @key="entry" Value="entry.Cards[0]" Selected="selected" OnSelect="() => ToggleEntry(slot)" OnDrop="() => DropOnEntryAsync(slot)" />
-                                        }
-                                        else
-                                        {
-                                            <PlayingCard @key="entry" Value="entry.Cards[0]" Selected="selected" />
-                                        }
+                                    @{
+                                        var table = match.Deal.Table;
+                                        var indices = table.Select((entry, index) => (entry, index)).ToDictionary(item => item.entry, item => item.index);
+                                        var openSlot = OpenCardSlot();
+                                        var displayedEntries = boardSlots.Concat(placedEntries.Keys).ToArray();
                                     }
-                                    @if (CanChoose)
+                                    @for (var position = 0; position <= displayedEntries.Length; position++)
                                     {
-                                        <button type="button" class="card-slot" aria-label="Lägg ut kortet utan att ta in eller bygga" title="Lägg ut kortet utan att ta in eller bygga" aria-disabled="@((CanTrail is false).ToString().ToLowerInvariant())"
-                                                @onclick="TrailAsync" @ondragover:preventDefault="true" @ondrop="DropOnEmptySlotAsync"><span aria-hidden="true">+</span></button>
-                                    }
-                                    else if (computerPreview is { } played)
-                                    {
-                                        <span @key="played" class="computer-played-card" role="group" aria-label="Datorns spelade kort">
-                                            <PlayingCard Value="played.Card" InHand="true" />
-                                        </span>
-                                    }
-                                    else if (match.Deal.Table.Count == 0)
-                                    {
-                                        <span class="empty-kept">Bordet är tomt.</span>
+                                        if (computerPreview is { } played && position == (played.Kind is MoveKind.Trail ? openSlot : displayedEntries.Length))
+                                        {
+                                            <span @key="played" class="computer-played-card" role="group" aria-label="Datorns spelade kort">
+                                                <PlayingCard Value="played.Card" InHand="true" />
+                                            </span>
+                                        }
+
+                                        if (position < displayedEntries.Length && displayedEntries[position] is { } entry)
+                                        {
+                                            var index = indices[entry];
+                                            var placement = placedEntries.GetValueOrDefault(entry);
+                                            var selected = (((computerPreview?.Selection ?? selection) >> index) & 1UL) is not 0;
+                                            if (entry.IsBuild)
+                                            {
+                                                var movableBuild = CanChoose && match.Seat(entry.Owner) < HumanCount;
+                                                <button @key="((object?)placement ?? position)" type="button" class="build-card @(selected ? "selected" : "")" disabled="@(!CanChoose)" aria-pressed="@selected.ToString().ToLowerInvariant()" data-board-entry="@index" data-board-slot="@position" data-board-x="@placement?.X" data-board-y="@placement?.Y" draggable="@(movableBuild ? "true" : null)" title="@(movableBuild ? "Dra för att flytta bygget" : null)" @onclick="() => ToggleEntry(index)">
+                                                    <strong class="build-value">@(entry.Parts > 1 ? $"{entry.Parts} × {entry.Value}" : $"Bygge {entry.Value}")</strong>
+                                                    <span class="build-cards" style="@($"--fan-count: {entry.Cards.Count}")">
+                                                        @for (var cardIndex = 0; cardIndex < entry.Cards.Count; cardIndex++)
+                                                        {
+                                                            var card = entry.Cards[cardIndex];
+                                                            <span @key="card" class="build-fan-card" style="@($"--fan-index: {cardIndex}")">
+                                                                <PlayingCard Value="card" />
+                                                            </span>
+                                                        }
+                                                    </span>
+                                                </button>
+                                            }
+                                            else if (CanChoose)
+                                            {
+                                                <PlayingCard @key="entry" Value="entry.Cards[0]" Selected="selected" BoardEntry="index" BoardSlot="position" BoardX="@placement?.X" BoardY="@placement?.Y" OnSelect="() => ToggleEntry(index)" />
+                                            }
+                                            else
+                                            {
+                                                <PlayingCard @key="entry" Value="entry.Cards[0]" Selected="selected" BoardSlot="position" BoardX="@placement?.X" BoardY="@placement?.Y" />
+                                            }
+                                        }
+                                        else if (position < displayedEntries.Length && (computerPreview is not { Kind: MoveKind.Trail } || position != openSlot))
+                                        {
+                                            <span class="board-placeholder" aria-hidden="true"></span>
+                                        }
+                                        else if (table.Count == 0 && IsHumanTurn is false && computerPreview is null)
+                                        {
+                                            <span class="empty-kept">Bordet är tomt.</span>
+                                        }
                                     }
                                 </div>
                             </div>
@@ -127,7 +164,7 @@
                                         {
                                             if (CanChoose)
                                             {
-                                                <PlayingCard @key="card" Value="card" InHand="true" Selected="@(handCard == card)" OnSelect="() => ChooseCard(card)" OnDoubleClick="() => TrailCardAsync(card)" OnDragStart="() => StartDrag(card)" OnDragEnd="EndDrag" />
+                                                <PlayingCard @key="card" Value="card" InHand="true" Selected="@(handCard == card)" CanLayOut="CanLayOut(card)" OnSelect="() => ChooseCard(card)" OnDoubleClick="() => TrailCardAsync(card)" OnDragStart="() => StartDrag(card)" />
                                             }
                                             else
                                             {
@@ -145,11 +182,36 @@
 
             @if (match is { Deal.Finished: false })
             {
-                <div class="action-panel" aria-live="polite">
-                    @if (CanChoose)
+                <div class="action-panel" role="region" aria-label="Spelstatus och drag" aria-live="polite">
+                    @if (dealRender is not null)
                     {
-                        <p>@SelectionHint</p>
-                        <div class="game-actions">
+                        <p>@names[match.Seat(match.Deal.Dealer)] delar ut kort…</p>
+                    }
+                    else if (CanChoose)
+                    {
+                        <p title="@SelectionHint">@SelectionHint</p>
+                    }
+                    else if (computerPreview is { } preview)
+                    {
+                        var action = preview.Kind switch
+                        {
+                            MoveKind.Trail => $"lägger ut {preview.Card}",
+                            MoveKind.Capture => $"tar in med {preview.Card}",
+                            _ => $"bygger till {BuildDescription(preview)} med {preview.Card}"
+                        };
+                        <p>@names[match.CurrentSeat] @action.</p>
+                    }
+                    else
+                    {
+                        <p class="thinking"><span></span>@names[match.CurrentSeat] spelar…</p>
+                    }
+                    <div class="game-actions">
+                        @if (CanChoose)
+                        {
+                            @if (selection == 0 && CanTrail)
+                            {
+                                <button class="button secondary trail-button" @onclick="TrailAsync">Lägg ut</button>
+                            }
                             @foreach (var move in MatchingMoves.Where(move => move.Kind is not MoveKind.Trail))
                             {
                                 <button class="button @(move.Kind == MoveKind.Capture ? "primary" : "secondary")" @onclick="() => PlayHumanAsync(move)">@MoveLabel(move)</button>
@@ -170,26 +232,12 @@
                             {
                                 <button class="text-button" @onclick="() => SelectEntries(suggestedBuild.Selection)">Markera möjligt bygge</button>
                             }
-                        </div>
-                    }
-                    else if (computerPreview is { } preview)
-                    {
-                        var action = preview.Kind switch
+                        }
+                        @if (undoState is not null && dealRender is null)
                         {
-                            MoveKind.Trail => $"lägger ut {preview.Card}",
-                            MoveKind.Capture => $"tar in med {preview.Card}",
-                            _ => $"bygger till {BuildDescription(preview)} med {preview.Card}"
-                        };
-                        <p>@names[match.CurrentSeat] @action.</p>
-                    }
-                    else
-                    {
-                        <p class="thinking"><span></span>@names[match.CurrentSeat] spelar…</p>
-                    }
-                    @if (undoState is not null)
-                    {
-                        <button class="text-button undo-move" @onclick="UndoMove">Ångra drag</button>
-                    }
+                            <button class="text-button undo-move" @onclick="UndoMove">Ångra drag</button>
+                        }
+                    </div>
                 </div>
             }
             @if (lastComputerMoves.Count > 0)
@@ -235,13 +283,22 @@
                     <p class="card-majority-bonus">Flest kort ger @match.Deal.CardMajorityPoints poäng den här given.</p>
                 }
                 <div class="score-list">
+                    @{
+                        int? openingSeat = match is { Deal.Finished: false } ? match.Seat(match.Deal.OpeningPlayer) : null;
+                    }
                     @for (var side = 0; side < playerCount; side++)
                     {
                         var active = match is { Deal.Finished: false } && match.CurrentSeat == side;
-                        <div class="score-row @(active ? "active" : "")">
+                        var winner = match is { Finished: true } && match.Winners.Contains(side);
+                        <div class="score-row @(active ? "active" : "") @(winner ? "winner" : "")">
                             <span class="score-avatar" aria-hidden="true">@Avatar(side)</span>
                             <div>
-                                <strong>@Name(side)</strong><small>@SideDetail(side)</small>
+                                <strong>@Name(side)</strong>
+                                @if (side == openingSeat)
+                                {
+                                    <small>Först i given</small>
+                                }
+                                <small>@SideDetail(side)</small>
                                 @if (SideValueCards(side).ToArray() is { Length: > 0 } valueCards)
                                 {
                                     <small>Värdekort</small>
@@ -267,10 +324,10 @@
                         </div>
                     }
                 </div>
-                <div class="scoreboard-footer"><span class="status-dot"></span>@(match is null ? "Redo att spela" : match.Finished ? "Spelet är slut" : $"Giv {match.DealNumber}")</div>
+                <div class="scoreboard-footer"><span class="status-dot"></span>@(match is null ? (openingDraw is null ? "Redo att spela" : "Hugget är klart") : match.Finished ? "Spelet är slut" : $"Giv {match.DealNumber}")</div>
             </section>
 
-            @if (match is null)
+            @if (match is null && openingDraw is null)
             {
                 <section class="setup-card">
                     <h2>Nytt spel</h2>
@@ -303,10 +360,10 @@
                             </div>
                         }
                     </div>
-                    <button class="button primary start-button" @onclick="StartAsync">Starta spel</button>
+                    <button class="button primary start-button" @onclick="StartOpeningDraw">Hugg om given</button>
                 </section>
             }
-            else
+            else if (match is not null)
             {
                 <section class="history-card">
                     <div class="section-title"><h3>Spelhistorik</h3><button class="text-button" @onclick="() => confirmReset = true">Avsluta spel</button></div>

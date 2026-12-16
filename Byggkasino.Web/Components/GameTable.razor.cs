@@ -11,20 +11,26 @@ public sealed partial class GameTable : IDisposable
 {
     [Inject] private IJSRuntime JavaScript { get; set; } = null!;
     [Inject] private Random Random { get; set; } = null!;
+    [Inject] private Func<int, OpeningDraw> DrawOpeningCards { get; set; } = null!;
     private readonly List<string> history = [];
+    private readonly List<TableEntry?> boardSlots = [];
+    private readonly Dictionary<TableEntry, BoardPosition> placedEntries = [];
     private readonly Dictionary<int, (TurnResult Result, string Action)> lastComputerMoves = [];
     private readonly string[] preferences = ["", "", "", ""];
     private readonly string[] names = ["", "", "", ""];
     private readonly string[] strategies = ["Optimerad", "Optimerad", "Optimerad", "Optimerad"];
     private IPlayerStrategy[] opponents = [];
     private CancellationTokenSource? computerTurns;
+    private DotNetObjectReference<GameTable>? boardDropReference;
+    private TaskCompletionSource? dealRender;
+    private ElementReference activeTable;
     private InteractiveGame? match;
+    private OpeningDraw? openingDraw;
     private UndoState? undoState;
     private StrategyParameters? customStrategy;
     private int playerCount = 2;
     private int humanCount = 1;
     private Card? handCard;
-    private Card? draggedCard;
     private Move[] additionalDropMoves = [];
     private Move? computerPreview;
     private ulong selection;
@@ -35,15 +41,16 @@ public sealed partial class GameTable : IDisposable
     private bool showHistory;
     private bool confirmReset;
 
-    private sealed record UndoState(InteractiveGame Match, int HistoryCount, KeyValuePair<int, (TurnResult Result, string Action)>[] ComputerMoves, bool FirstTurnOfDeal);
+    private sealed record BoardPosition(int X, int Y);
+    private sealed record UndoState(InteractiveGame Match, int HistoryCount, KeyValuePair<int, (TurnResult Result, string Action)>[] ComputerMoves, bool FirstTurnOfDeal, TableEntry?[] BoardSlots, KeyValuePair<TableEntry, BoardPosition>[] PlacedEntries);
 
     private BrowserPreferences Browser => new(JavaScript);
     private int HumanCount => humanCount;
     private bool IsHumanTurn => match is not null && match.CurrentSeat < HumanCount;
-    private bool CanChoose => match is { Deal.Finished: false } && IsHumanTurn;
+    private bool CanChoose => dealRender is null && match is { Deal.Finished: false } && IsHumanTurn;
     private string TableCaption => match switch
     {
-        null => "REDO ATT SPELA",
+        null => openingDraw is null ? "REDO ATT SPELA" : "HUGG OM GIVEN",
         { Finished: true } => "SLUTRESULTAT",
         { Deal.Finished: true } => $"GIV {match.DealNumber} KLAR",
         _ => $"GIV {match.DealNumber} · OMGÅNG {match.Deal.Packet} / {match.Deal.PacketCount}"
@@ -55,11 +62,12 @@ public sealed partial class GameTable : IDisposable
 
     private IEnumerable<Move> CardMoves => handCard is { } card ? match!.Deal.MoveCandidates.Where(move => move.Card == card) : [];
     private IEnumerable<Move> MatchingMoves => handCard is { } card ? match!.Deal.MatchingMoves(card, selection).OrderBy(move => move.Kind).ThenBy(move => move.BuildValue) : [];
-    private bool CanTrail => CanChoose && handCard is { } card && match!.Deal.MatchingMoves(card, 0).Any();
+    private bool CanTrail => handCard is { } card && CanLayOut(card);
+    private bool CanLayOut(Card card) => CanChoose && match!.Deal.MatchingMoves(card, 0).Any();
     private Move? SuggestedCapture => Suggest(MoveKind.Capture);
     private Move? SuggestedBuild => Suggest(MoveKind.Build);
     private string SelectionHint => handCard is null ? "Välj ett kort från handen."
-        : selection == 0 && CanTrail ? $"{handCard} valt. Välj bordskort eller lägg ut på den tomma kortplatsen."
+        : selection == 0 && CanTrail ? $"{handCard} valt. Välj bordskort."
         : additionalDropMoves.Length > 0 ? $"{handCard} valt. Välj ett drag eller markera fler bordskort."
         : MatchingMoves.Any() ? $"{handCard} valt. Välj hur du vill spela kortet."
         : CardMoves.Any() ? $"{handCard} valt. Markera kort eller byggen på bordet."
@@ -67,11 +75,15 @@ public sealed partial class GameTable : IDisposable
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        dealRender?.TrySetResult();
+
         if (firstRender is false)
         {
             return;
         }
 
+        boardDropReference = DotNetObjectReference.Create(this);
+        await Browser.RegisterBoardDropAsync(boardDropReference);
         turbo = await Browser.GetAsync("turbo") == "true";
         sound = await Browser.GetAsync("sound") is not "false";
         for (var seat = 0; seat < preferences.Length; seat++)
@@ -121,40 +133,88 @@ public sealed partial class GameTable : IDisposable
 
     private void ChangeHumanCount(ChangeEventArgs args) => humanCount = args.Value is "0" ? 0 : 1;
 
-    private async Task StartAsync()
+    private void StartOpeningDraw()
     {
+        if (match is not null || openingDraw is not null)
+        {
+            return;
+        }
+
         for (var seat = 0; seat < playerCount; seat++)
         {
             names[seat] = Name(seat);
         }
 
-        match = new InteractiveGame(playerCount, false, Random) { PointTarget = 16 };
+        openingDraw = DrawOpeningCards(playerCount);
+    }
+
+    private async Task StartAsync()
+    {
+        if (openingDraw is not { } draw)
+        {
+            return;
+        }
+
+        var startedMatch = new InteractiveGame(playerCount, false, Random, draw.Dealer) { PointTarget = 16 };
+        match = startedMatch;
+        openingDraw = null;
         history.Clear();
+        var winningCard = draw.Rounds[^1].Single(result => result.Seat == draw.Dealer).Card;
+        history.Add($"{names[draw.Dealer]} drog {winningCard} och vann hugget.");
         PrepareDeal();
+        var animation = AnimateDealAsync();
 
         for (var seat = 0; seat < playerCount; seat++)
         {
             await Browser.SaveAsync($"name-{seat}", preferences[seat]);
         }
 
-        await StartDealTurnsAsync();
+        await animation;
+
+        if (match == startedMatch)
+        {
+            await ComputerTurnsAsync();
+        }
     }
 
     private async Task NextDealAsync()
     {
         match!.NextDeal();
         PrepareDeal();
-        await StartDealTurnsAsync();
+        var startedMatch = match;
+        await AnimateDealAsync();
+
+        if (match == startedMatch)
+        {
+            await ComputerTurnsAsync();
+        }
     }
 
-    private async Task StartDealTurnsAsync()
+    private async Task AnimateDealAsync()
     {
-        if (sound)
-        {
-            await Browser.ShuffleAsync();
-        }
+        var render = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        dealRender = render;
+        StateHasChanged();
 
-        await ComputerTurnsAsync();
+        try
+        {
+            await render.Task;
+
+            if (dealRender == render)
+            {
+                var shuffle = sound && match!.Deal.Packet == 1 ? Browser.ShuffleAsync() : ValueTask.CompletedTask;
+                await Browser.DealAsync(activeTable, turbo);
+                await shuffle;
+            }
+        }
+        finally
+        {
+            if (dealRender == render)
+            {
+                dealRender = null;
+                StateHasChanged();
+            }
+        }
     }
 
     private void PrepareDeal()
@@ -162,8 +222,60 @@ public sealed partial class GameTable : IDisposable
         undoState = null;
         firstTurnOfDeal = true;
         lastComputerMoves.Clear();
-        opponents = strategies.Take(playerCount).Select(name => PlayerStrategies.Create(name, match!.Deal.PlayerCount, customStrategy)).ToArray();
-        history.Insert(0, $"Giv {match!.DealNumber}. {names[match.Seat(match.Deal.Dealer)]} delar ut.");
+        var game = match!;
+        boardSlots.Clear();
+        placedEntries.Clear();
+        boardSlots.AddRange(game.Deal.Table);
+        opponents = strategies.Take(playerCount).Select(name => PlayerStrategies.Create(name, game.Deal.PlayerCount, customStrategy)).ToArray();
+        history.Insert(0, $"Giv {game.DealNumber}. {names[game.Seat(game.Deal.Dealer)]} delar ut.");
+    }
+
+    private int OpenCardSlot()
+    {
+        var slot = boardSlots.IndexOf(null);
+
+        return slot < 0 ? boardSlots.Count : slot;
+    }
+
+    private void UpdateBoardSlots(IReadOnlyList<TableEntry> table)
+    {
+        foreach (var build in table.Where(entry => entry.IsBuild && boardSlots.Contains(entry) is false && placedEntries.ContainsKey(entry) is false))
+        {
+            var anchor = boardSlots.OfType<TableEntry>().Concat(placedEntries.Keys)
+                .First(entry => entry.IsBuild && entry.Owner == build.Owner && entry.Value == build.Value && entry.Cards[0] == build.Cards[0]);
+            ReplaceBoardEntry(anchor, build);
+        }
+
+        foreach (var entry in placedEntries.Keys.Where(entry => table.Contains(entry) is false).ToArray())
+        {
+            placedEntries.Remove(entry);
+        }
+
+        var lastBuild = boardSlots.FindLastIndex(entry => entry is { IsBuild: true } && table.Contains(entry));
+        boardSlots.RemoveRange(lastBuild + 1, boardSlots.Count - lastBuild - 1);
+        var looseCards = new Queue<TableEntry>(table.Where(entry => entry.IsBuild is false && placedEntries.ContainsKey(entry) is false));
+
+        for (var slot = 0; slot < boardSlots.Count; slot++)
+        {
+            if (boardSlots[slot] is not { IsBuild: true } entry || table.Contains(entry) is false)
+            {
+                boardSlots[slot] = looseCards.TryDequeue(out var card) ? card : null;
+            }
+        }
+
+        boardSlots.AddRange(looseCards);
+    }
+
+    private void ReplaceBoardEntry(TableEntry previous, TableEntry next)
+    {
+        if (placedEntries.Remove(previous, out var position))
+        {
+            placedEntries.Add(next, position);
+        }
+        else
+        {
+            boardSlots[boardSlots.IndexOf(previous)] = next;
+        }
     }
 
     private void ChooseCard(Card card)
@@ -185,35 +297,42 @@ public sealed partial class GameTable : IDisposable
     {
         SelectEntries(handCard is { } previous && previous != card ? 0 : selection);
         handCard = card;
-        draggedCard = card;
     }
 
-    private void EndDrag() => draggedCard = null;
+    [JSInvokable]
+    public Task PlayDroppedCardOnEntry(int suit, int rank, int index) =>
+        RenderBoardDropAsync(() => DropOnEntryAsync(new Card((Suit)suit, rank), index));
 
-    private Task DropOnEntryAsync(int index)
+    private Task DropOnEntryAsync(Card card, int index)
     {
-        if (CanChoose is false || draggedCard is not { } card)
+        if (CanChoose is false)
         {
             return Task.CompletedTask;
         }
 
-        handCard = card;
-        selection |= 1UL << index;
-        EndDrag();
         var deal = match!.Deal;
+
+        if ((uint)index >= deal.Table.Count || deal.Hand(deal.CurrentPlayer).Contains(card) is false)
+        {
+            return Task.CompletedTask;
+        }
+
+        StartDrag(card);
+        selection |= 1UL << index;
         var moves = deal.MatchingMoves(card, selection).Take(2).ToArray();
+        var immediateBuilds = moves.Where(move => move.Kind is MoveKind.Build).Select(deal.PreviewBuild).ToArray();
         additionalDropMoves = Enumerable.Range(0, deal.Table.Count)
             .Select(slot => 1UL << slot)
             .Where(slot => (selection & slot) == 0)
             .SelectMany(slot => deal.MatchingMoves(card, selection | slot))
+            .Where(move => move.Kind is not MoveKind.Build || immediateBuilds.Any(build => build.Value == move.BuildValue && build.Cards.SequenceEqual(deal.PreviewBuild(move).Cards)) is false)
             .OrderBy(move => move.Kind)
             .ThenBy(move => move.BuildValue)
             .ToArray();
 
-        var largerMoves = CardMoves.Where(move => move.Selection != selection && (move.Selection & selection) == selection);
-
-        if (moves is [{ Kind: MoveKind.Capture }] && deal.Hand(deal.CurrentPlayer).Count == 1)
+        if (deal.Hand(deal.CurrentPlayer).Count == 1 && moves.All(move => move.Kind is MoveKind.Capture))
         {
+            var largerMoves = CardMoves.Where(move => move.Selection != selection && (move.Selection & selection) == selection);
             var alternatives = additionalDropMoves.Concat(largerMoves).ToArray();
 
             if (alternatives.All(move => move.Kind == MoveKind.Capture))
@@ -225,12 +344,15 @@ public sealed partial class GameTable : IDisposable
                 {
                     return PlayHumanAsync(capture);
                 }
+
+                if (moves.Length == 0)
+                {
+                    additionalDropMoves = alternatives.Distinct().ToArray();
+                }
             }
         }
 
-        var hasLargerMove = additionalDropMoves.Length > 0 || largerMoves.Any();
-
-        return moves.Length == 1 && hasLargerMove is false ? PlayHumanAsync(moves[0]) : Task.CompletedTask;
+        return moves.Length == 1 && additionalDropMoves.Length == 0 ? PlayHumanAsync(moves[0]) : Task.CompletedTask;
     }
 
     private Task TrailAsync() => CanTrail && handCard is { } card
@@ -239,18 +361,43 @@ public sealed partial class GameTable : IDisposable
 
     private Task TrailCardAsync(Card card) => PlayHumanAsync(new Move(card, MoveKind.Trail));
 
-    private Task DropOnEmptySlotAsync()
+    [JSInvokable]
+    public Task LayOutDroppedCard(int suit, int rank, int x, int y) =>
+        RenderBoardDropAsync(() => PlayHumanAsync(new Move(new Card((Suit)suit, rank), MoveKind.Trail), new BoardPosition(x, y)));
+
+    [JSInvokable]
+    public Task MoveBoardEntry(int index, int x, int y) => InvokeAsync(() =>
     {
-        if (draggedCard is not { } card)
+        if (CanChoose is false || (uint)index >= match!.Deal.Table.Count)
         {
-            return Task.CompletedTask;
+            return;
         }
 
-        handCard = card;
-        EndDrag();
+        var entry = match.Deal.Table[index];
 
-        return TrailAsync();
-    }
+        if (entry.IsBuild && match.Seat(entry.Owner) >= HumanCount)
+        {
+            return;
+        }
+
+        var slot = boardSlots.IndexOf(entry);
+
+        if (slot >= 0)
+        {
+            boardSlots[slot] = null;
+        }
+
+        placedEntries[entry] = new BoardPosition(x, y);
+        StateHasChanged();
+    });
+
+    private Task RenderBoardDropAsync(Func<Task> drop) => InvokeAsync(async () =>
+    {
+        var play = drop();
+        StateHasChanged();
+        await play;
+        StateHasChanged();
+    });
 
     private Move? Suggest(MoveKind kind) => CardMoves.Where(move => move.Kind == kind)
         .OrderByDescending(move => BitOperations.PopCount(move.Selection & selection))
@@ -271,7 +418,7 @@ public sealed partial class GameTable : IDisposable
         return build.Parts == 1 ? $"{build.Value}" : $"{build.Parts} × {build.Value}";
     }
 
-    private async Task PlayHumanAsync(Move move)
+    private async Task PlayHumanAsync(Move move, BoardPosition? position = null)
     {
         if (CanChoose is false || match!.Deal.MatchingMoves(move.Card, move.Selection).Contains(move) is false)
         {
@@ -279,8 +426,8 @@ public sealed partial class GameTable : IDisposable
         }
 
         var playedMatch = match!;
-        undoState = new UndoState(playedMatch.Copy(), history.Count, lastComputerMoves.ToArray(), firstTurnOfDeal);
-        await PlayAsync(move);
+        undoState = new UndoState(playedMatch.Copy(), history.Count, lastComputerMoves.ToArray(), firstTurnOfDeal, boardSlots.ToArray(), placedEntries.ToArray());
+        await PlayAsync(move, position);
 
         if (match == playedMatch)
         {
@@ -290,13 +437,22 @@ public sealed partial class GameTable : IDisposable
 
     private void UndoMove()
     {
-        if (undoState is not { } previous)
+        if (dealRender is not null || undoState is not { } previous)
         {
             return;
         }
 
-        Dispose();
+        CancelTurns();
         match = previous.Match;
+        boardSlots.Clear();
+        boardSlots.AddRange(previous.BoardSlots);
+        placedEntries.Clear();
+
+        foreach (var (entry, position) in previous.PlacedEntries)
+        {
+            placedEntries.Add(entry, position);
+        }
+
         history.RemoveRange(0, history.Count - previous.HistoryCount);
         lastComputerMoves.Clear();
 
@@ -310,14 +466,35 @@ public sealed partial class GameTable : IDisposable
         computerPreview = null;
         resolvingComputerMove = false;
         handCard = null;
-        draggedCard = null;
         ClearSelection();
     }
 
-    private async Task PlayAsync(Move move)
+    private async Task PlayAsync(Move move, BoardPosition? position = null)
     {
         var buildDescription = move.Kind == MoveKind.Build ? BuildDescription(move) : "";
-        var result = match!.Play(move);
+        var game = match!;
+        var packet = game.Deal.Packet;
+        TableEntry? buildAnchor = null;
+
+        if (move.Kind is MoveKind.Build)
+        {
+            var preview = game.Deal.PreviewBuild(move);
+            buildAnchor = game.Deal.Table.FirstOrDefault(entry => entry.Owner == preview.Owner && entry.Value == preview.Value && preview.Cards.Contains(entry.Cards[0]))
+                ?? MoveRules.SelectedIndices(move.Selection).Select(index => game.Deal.Table[index]).OrderByDescending(entry => entry.IsBuild).ThenBy(boardSlots.IndexOf).First();
+        }
+
+        var result = game.Play(move);
+
+        if (buildAnchor is not null && game.Deal.Table.LastOrDefault() is { IsBuild: true } build)
+        {
+            ReplaceBoardEntry(buildAnchor, build);
+        }
+        else if (position is not null && game.Deal.Table.LastOrDefault() is { IsBuild: false } looseCard && looseCard.Cards[0] == move.Card)
+        {
+            placedEntries.Add(looseCard, position);
+        }
+
+        UpdateBoardSlots(game.Deal.Table);
         var action = move.Kind switch
         {
             MoveKind.Trail => $"lade ut {move.Card}",
@@ -346,13 +523,18 @@ public sealed partial class GameTable : IDisposable
 
         firstTurnOfDeal = false;
         handCard = null;
-        draggedCard = null;
         ClearSelection();
 
-        if (sound)
+        var moveSound = sound
+            ? (result.Sweep ? Browser.PlaySweepAsync() : Browser.PlayAsync(move.Kind == MoveKind.Capture))
+            : ValueTask.CompletedTask;
+
+        if (game.Deal.Packet > packet)
         {
-            await (result.Sweep ? Browser.PlaySweepAsync() : Browser.PlayAsync(move.Kind == MoveKind.Capture));
+            await AnimateDealAsync();
         }
+
+        await moveSound;
     }
 
     private async Task ComputerTurnsAsync()
@@ -426,14 +608,16 @@ public sealed partial class GameTable : IDisposable
 
     private void Reset()
     {
-        Dispose();
+        CancelTurns();
         match = null;
+        openingDraw = null;
         undoState = null;
         handCard = null;
-        draggedCard = null;
         computerPreview = null;
         resolvingComputerMove = false;
         lastComputerMoves.Clear();
+        boardSlots.Clear();
+        placedEntries.Clear();
         ClearSelection();
         confirmReset = false;
         showHistory = false;
@@ -441,7 +625,16 @@ public sealed partial class GameTable : IDisposable
 
     public void Dispose()
     {
+        CancelTurns();
+        boardDropReference?.Dispose();
+    }
+
+    private void CancelTurns()
+    {
         computerTurns?.Cancel();
         computerTurns = null;
+        var render = dealRender;
+        dealRender = null;
+        render?.TrySetResult();
     }
 }

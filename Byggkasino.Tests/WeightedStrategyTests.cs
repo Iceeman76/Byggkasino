@@ -6,6 +6,32 @@ namespace Byggkasino.Tests;
 
 public sealed class WeightedStrategyTests
 {
+    [TestCase(Suit.Spades, 1, 6, 8)]
+    [TestCase(Suit.Spades, 2, 7, 8)]
+    [TestCase(Suit.Diamonds, 10, 7, 9)]
+    public void StrategyCapturesWithAValueCardDespiteSweepRisk(Suit suit, int rank, int firstRank, int secondRank)
+    {
+        var valueCard = new Card(suit, rank);
+        var queen = new Card(Suit.Hearts, 12);
+        TableEntry[] table = [TableEntry.Loose(new Card(Suit.Hearts, firstRank)), TableEntry.Loose(new Card(Suit.Clubs, secondRank)), TableEntry.Loose(new Card(Suit.Diamonds, 12))];
+        var moves = new MoveRules(table, [valueCard], 1, false).CandidateMoves().ToArray();
+        var context = new StrategyContext(table, moves, [queen], 1, false, false) { CurrentPlayer = 1, NextPlayer = 0, NextPlayerHandSize = 1 };
+        var strategy = new WeightedStrategy(PlayerStrategies.OptimizedFor(2));
+
+        Assert.That(strategy.ChooseMove(context, new Random(1)), Is.EqualTo(new Move(valueCard, MoveKind.Capture, 0b011)));
+    }
+
+    [Test]
+    public void StrategyCanTrailAnAceWithoutALegalCapture()
+    {
+        var ace = new Card(Suit.Spades, 1);
+        TableEntry[] table = [TableEntry.Loose(new Card(Suit.Diamonds, 12))];
+        var moves = new MoveRules(table, [ace], 1, false).CandidateMoves().ToArray();
+        var context = new StrategyContext(table, moves, [new Card(Suit.Hearts, 12)], 1, false, false);
+
+        Assert.That(new WeightedStrategy(PlayerStrategies.OptimizedFor(2)).ChooseMove(context, new Random(1)), Is.EqualTo(new Move(ace, MoveKind.Trail)));
+    }
+
     [TestCase(0, MoveKind.Build)]
     [TestCase(1, MoveKind.Capture)]
     [TestCase(2, MoveKind.Capture)]

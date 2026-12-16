@@ -8,14 +8,18 @@ public sealed class InteractiveGame
     private int[] seats;
     private int dealer;
 
-    public InteractiveGame(int playerCount, bool singleDeal, Random random)
+    public InteractiveGame(int playerCount, bool singleDeal, Random random) : this(playerCount, singleDeal, random, random.Next(playerCount))
+    {
+    }
+
+    public InteractiveGame(int playerCount, bool singleDeal, Random random, int dealer)
     {
         this.random = random;
         this.singleDeal = singleDeal;
         seats = Enumerable.Range(0, playerCount).ToArray();
         totals = new int[playerCount];
         Totals = Array.AsReadOnly(totals);
-        dealer = random.Next(playerCount);
+        this.dealer = dealer;
         Deal = new Game(playerCount, dealer, random);
     }
 

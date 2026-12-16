@@ -6,6 +6,63 @@ namespace Byggkasino.Tests;
 
 public sealed class GameTests
 {
+    [Test]
+    public void PlayingTheSpareJackCombinesBothBuildsUnderTheRemainingJack()
+    {
+        var game = new Game(2, 1, new Random(567));
+        game.Play(new Move(new Card(Suit.Spades, 10), MoveKind.Build, 1, 11));
+        game.Play(new Move(new Card(Suit.Clubs, 7), MoveKind.Trail));
+        game.Play(new Move(new Card(Suit.Spades, 9), MoveKind.Build, 2, 11));
+        game.Play(new Move(new Card(Suit.Hearts, 6), MoveKind.Trail));
+        var builds = game.Table.Where(entry => entry is { Owner: 0, Value: 11 }).ToArray();
+        Assert.That(builds.Select(build => build.Parts), Is.EqualTo(new[] { 1, 1 }));
+
+        game.Play(new Move(new Card(Suit.Clubs, 11), MoveKind.Trail));
+
+        var combined = game.Table.Single(entry => entry is { Owner: 0, Value: 11 });
+        Assert.That(combined.Parts, Is.EqualTo(2));
+        Assert.That(combined.Cards, Is.EquivalentTo(builds.SelectMany(build => build.Cards)));
+
+        game.Play(game.MoveCandidates.First(move => move.Kind is MoveKind.Trail));
+        var selection = 1UL << Array.IndexOf(game.Table.ToArray(), combined);
+        var jack = game.Hand(0).Single();
+
+        Assert.That(game.Play(new Move(jack, MoveKind.Capture, selection)).Cards, Is.EquivalentTo(combined.Cards.Append(jack)));
+    }
+
+    [Test]
+    public void OpeningDrawRedrawsOnlyThePlayersTiedForHighest()
+    {
+        var draw = OpeningDraw.Draw(4, new Random(1));
+
+        Assert.That(draw.Rounds, Has.Count.EqualTo(2));
+        Assert.That(draw.Rounds[0].Select(card => card.Seat), Is.EqualTo(new[] { 0, 1, 2, 3 }));
+        Assert.That(draw.Rounds[1].Select(card => card.Seat), Is.EqualTo(new[] { 0, 2 }));
+        Assert.That(draw.Rounds.SelectMany(round => round).Select(card => card.Card), Is.Unique);
+        Assert.That(draw.Dealer, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void JackSweepsASevenBuildAndAFourBuild()
+    {
+        var game = new Game(2, 1, new Random(205495));
+        game.Play(new Move(new Card(Suit.Hearts, 1), MoveKind.Build, 0b0101, 7));
+        game.Play(new Move(new Card(Suit.Diamonds, 2), MoveKind.Build, 0b0011, 4));
+        var jack = new Card(Suit.Clubs, 11);
+        var capture = new Move(jack, MoveKind.Capture, 0b11);
+
+        Assert.That(game.Table.Select(entry => (entry.Value, entry.Parts, entry.Owner)), Is.EqualTo(new[] { (7, 1, 0), (4, 1, 1) }));
+        Assert.That(game.MatchingMoves(jack, 0b01), Does.Not.Contain(new Move(jack, MoveKind.Capture, 0b01)));
+        Assert.That(game.MatchingMoves(jack, capture.Selection), Does.Contain(capture));
+        Assert.That(game.MoveCandidates, Does.Contain(capture));
+
+        var turn = game.Play(capture);
+
+        Assert.That(turn.Sweep, Is.True);
+        Assert.That(game.Table, Is.Empty);
+        Assert.That(game.SweepCards(0), Is.EqualTo(new[] { jack }));
+    }
+
     [TestCase(2)]
     [TestCase(3)]
     [TestCase(4)]
@@ -73,7 +130,7 @@ public sealed class GameTests
     [Test]
     public void TiedCardMajoritiesAccumulateUntilASideWinsTheBonus()
     {
-        var random = new Random(8);
+        var random = new Random(128);
         var match = new InteractiveGame(2, false, random) { PointTarget = 100 };
         var strategy = new RandomStrategy();
 
