@@ -63,13 +63,48 @@ public sealed class GameTests
         Assert.That(game.SweepCards(0), Is.EqualTo([jack]));
     }
 
+    [Test]
+    public void FourPlayersEachLoseOneSweepWhenTheLastPlayerSweeps()
+    {
+        var firstQueen = new Card(Suit.Hearts, 12);
+        var secondSweep = new Card(Suit.Diamonds, 5);
+        Card[] opening =
+        [
+            firstQueen, secondSweep, new(Suit.Clubs, 3), new(Suit.Clubs, 7), new(Suit.Diamonds, 3), new(Suit.Diamonds, 7),
+            new(Suit.Clubs, 5), new(Suit.Hearts, 7), new(Suit.Clubs, 2), new(Suit.Clubs, 4),
+            new(Suit.Clubs, 8), new(Suit.Clubs, 9), new(Suit.Diamonds, 8), new(Suit.Diamonds, 9), new(Suit.Hearts, 9), new(Suit.Spades, 9),
+            new(Suit.Clubs, 10), new(Suit.Hearts, 10), new(Suit.Clubs, 6), new(Suit.Clubs, 12)
+        ];
+        var game = new Game(4, 3, new OpeningDeckRandom(opening));
+        game.Play(new Move(firstQueen, MoveKind.Capture, 0b1111));
+        game.Play(new Move(new Card(Suit.Clubs, 3), MoveKind.Trail));
+        var otherSweep = game.Play(new Move(new Card(Suit.Diamonds, 3), MoveKind.Capture, 1));
+
+        Assert.That(otherSweep.SweepCancelled, Is.False);
+        Assert.That(Enumerable.Range(0, 4).Select(game.Sweeps), Is.EqualTo(new[] { 1, 0, 1, 0 }));
+
+        game.Play(new Move(new Card(Suit.Clubs, 5), MoveKind.Trail));
+        game.Play(new Move(secondSweep, MoveKind.Capture, 1));
+        game.Play(new Move(new Card(Suit.Clubs, 7), MoveKind.Trail));
+        game.Play(new Move(new Card(Suit.Diamonds, 7), MoveKind.Trail));
+        game.Play(new Move(new Card(Suit.Hearts, 7), MoveKind.Capture, 0b11));
+
+        Assert.That(Enumerable.Range(0, 4).Select(game.Sweeps), Is.EqualTo(new[] { 2, 0, 1, 1 }));
+
+        game.Play(new Move(new Card(Suit.Clubs, 8), MoveKind.Trail));
+        var finalSweep = game.Play(new Move(new Card(Suit.Diamonds, 8), MoveKind.Capture, 1));
+
+        Assert.That(finalSweep.SweepCancelled, Is.True);
+        Assert.That(Enumerable.Range(0, 4).Select(game.Sweeps), Is.EqualTo(new[] { 1, 0, 0, 0 }));
+        Assert.That(game.SweepCards(0), Is.EqualTo(new[] { firstQueen }));
+    }
+
     [TestCase(2)]
     [TestCase(3)]
     [TestCase(4)]
     public void EveryCardIsAccountedForWhenAGameFinishes(int players)
     {
         var strategy = new RandomStrategy();
-        var cancellations = 0;
 
         for (var seed = 0; seed < 100; seed++)
         {
@@ -78,8 +113,7 @@ public sealed class GameTests
             Assert.That(game.Table, Has.Count.EqualTo(4));
 
             var turns = 0;
-            var sweeps = 0;
-            var sweepSide = -1;
+            var sweeps = new int[players];
             int? lastCapture = null;
             TurnResult? turn = null;
             while (game.Finished is false)
@@ -93,14 +127,20 @@ public sealed class GameTests
 
                     if (turn.Sweep)
                     {
-                        var side = turn.Player;
-                        var cancelsSweep = sweeps > 0 && side != sweepSide;
+                        sweeps[turn.Player]++;
+                        var cancelsSweep = sweeps.All(count => count > 0);
                         Assert.That(turn.SweepCancelled, Is.EqualTo(cancelsSweep));
                         Assert.That(game.SweepCards(turn.Player).Contains(move.Card), Is.EqualTo(cancelsSweep is false));
-                        sweeps += cancelsSweep ? -1 : 1;
-                        cancellations += cancelsSweep ? 1 : 0;
-                        sweepSide = cancelsSweep ? sweepSide : side;
-                        Assert.That(Enumerable.Range(0, players).Sum(game.Sweeps), Is.EqualTo(sweeps));
+
+                        if (cancelsSweep)
+                        {
+                            for (var player = 0; player < players; player++)
+                            {
+                                sweeps[player]--;
+                            }
+                        }
+
+                        Assert.That(Enumerable.Range(0, players).Select(game.Sweeps), Is.EqualTo(sweeps));
                     }
                 }
 
@@ -121,10 +161,8 @@ public sealed class GameTests
             Assert.That(scores, Has.Count.EqualTo(players));
             var majorityPoints = scores.Sum(score => score.CardMajority + score.SpadeMajority);
             Assert.That(scores.Sum(score => score.SpecialCards), Is.EqualTo(7));
-            Assert.That(scores.Sum(score => score.Total), Is.EqualTo(7 + majorityPoints + sweeps));
+            Assert.That(scores.Sum(score => score.Total), Is.EqualTo(7 + majorityPoints + sweeps.Sum()));
         }
-
-        Assert.That(cancellations, Is.GreaterThan(0));
     }
 
     [Test]
@@ -167,6 +205,26 @@ public sealed class GameTests
         }
 
         Assert.That(match.Deal.CardMajorityPoints, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void CompleteCaptureRuleSurvivesCopyAndTheNextDeal()
+    {
+        var random = new Random(128);
+        var match = new InteractiveGame(2, false, random, requireCompleteCapture: true) { PointTarget = 100 };
+        var strategy = new RandomStrategy();
+
+        Assert.That(match.Deal.RequireCompleteCapture, Is.True);
+        Assert.That(match.Copy().Deal.RequireCompleteCapture, Is.True);
+
+        while (match.Deal.Finished is false)
+        {
+            match.Play(match.Deal.ChooseMove(strategy, random));
+        }
+
+        match.NextDeal();
+
+        Assert.That(match.Deal.RequireCompleteCapture, Is.True);
     }
 
     [Test]
@@ -327,5 +385,23 @@ public sealed class GameTests
         Assert.That(first, Is.EqualTo(repeated));
         Assert.That(first.Select(standing => standing.Wins), Is.EqualTo([1, 0, 0, 0]));
         Assert.That(first[0].AveragePoints, Is.GreaterThanOrEqualTo(16));
+    }
+}
+
+internal sealed class OpeningDeckRandom(Card[] opening) : Random(0)
+{
+    private readonly Card[] cards = Card.Deck.ToArray();
+
+    public override int Next(int minValue, int maxValue)
+    {
+        if (maxValue != cards.Length || minValue >= opening.Length)
+        {
+            return base.Next(minValue, maxValue);
+        }
+
+        var index = Array.IndexOf(cards, opening[minValue], minValue);
+        (cards[minValue], cards[index]) = (cards[index], cards[minValue]);
+
+        return index;
     }
 }

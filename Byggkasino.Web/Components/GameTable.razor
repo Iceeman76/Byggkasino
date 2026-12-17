@@ -6,7 +6,10 @@
     <Masthead Turbo="turbo" Sound="sound" ToggleTurbo="ToggleTurboAsync" ToggleSound="ToggleSoundAsync" />
     <main class="game-layout">
         <section class="play-area" aria-label="Spelbord">
-            <div class="page-heading"><h1>Spelbord</h1><span>52 kort · 2–4 spelare</span></div>
+            <div class="page-heading">
+                <h1>Spelbord</h1>
+                <label class="move-help"><input id="move-help" type="checkbox" @bind="moveHelp" @bind:after="SaveMoveHelpAsync" />Spelhjälp</label>
+            </div>
 
             <div class="table-surround">
                 <div class="table-top">
@@ -182,10 +185,15 @@
 
             @if (match is { Deal.Finished: false })
             {
-                <div class="action-panel" role="region" aria-label="Spelstatus och drag" aria-live="polite">
+                var warning = CanChoose ? moveWarning : null;
+                <div class="action-panel @(warning is not null ? "has-move-warning" : "")" role="region" aria-label="Spelstatus och drag" aria-live="polite">
                     @if (dealRender is not null)
                     {
                         <p>@names[match.Seat(match.Deal.Dealer)] delar ut kort…</p>
+                    }
+                    else if (warning is not null)
+                    {
+                        <p><strong>@warning.Advice.Reason</strong> @AdviceDescription(warning.Advice.Alternative)</p>
                     }
                     else if (CanChoose)
                     {
@@ -206,7 +214,13 @@
                         <p class="thinking"><span></span>@names[match.CurrentSeat] spelar…</p>
                     }
                     <div class="game-actions">
-                        @if (CanChoose)
+                        @if (warning is not null)
+                        {
+                            <button class="button primary play-advice" @onclick="() => ConfirmMoveAsync(warning, true)">Spela förslaget</button>
+                            <button class="button secondary keep-move" @onclick="() => ConfirmMoveAsync(warning, false)">Spela mitt drag</button>
+                            <button class="text-button" @onclick="() => moveWarning = null">Ändra drag</button>
+                        }
+                        else if (CanChoose)
                         {
                             @if (selection == 0 && CanTrail)
                             {
@@ -233,7 +247,7 @@
                                 <button class="text-button" @onclick="() => SelectEntries(suggestedBuild.Selection)">Markera möjligt bygge</button>
                             }
                         }
-                        @if (undoState is not null && dealRender is null)
+                        @if (warning is null && undoState is not null && dealRender is null)
                         {
                             <button class="text-button undo-move" @onclick="UndoMove">Ångra drag</button>
                         }
@@ -250,7 +264,7 @@
                             <div @key="result.Player" class="computer-move">
                                 <div class="computer-move-heading">
                                     <strong>@names[result.Player]</strong>
-                                    <span>@action@(result.SweepCancelled ? " · Tabbe kvittad" : result.Sweep ? " · Tabbe" : "")</span>
+                                    <span>@action@(result.SweepCancelled ? " · Tabbar kvittade" : result.Sweep ? " · Tabbe" : "")</span>
                                 </div>
                                 <div class="computer-move-cards">
                                     <div class="move-card-group" role="group" aria-label="Spelat kort">
@@ -339,6 +353,7 @@
                     <select id="human-count" value="@HumanCount" @onchange="ChangeHumanCount">
                         <option value="0">0</option><option value="1">1</option>
                     </select>
+                    <label class="move-help spaced" for="complete-capture"><input id="complete-capture" type="checkbox" @bind="requireCompleteCapture" @bind:after="SaveCompleteCaptureAsync" />Ta alla möjliga grupper vid fångst</label>
                     <div class="opponent-settings">
                         @for (var index = 0; index < playerCount; index++)
                         {
@@ -352,7 +367,7 @@
                                             <option value="Optimerad">Optimerad</option><option value="Taktisk">Taktisk</option><option value="Direkt">Direkt</option><option value="Slump">Slump</option>
                                             @if (customStrategy is not null)
                                             {
-                                                <option value="Tränad">Tränad</option>
+                                                <option value="@PlayerStrategies.Trained">@PlayerStrategies.DisplayName(PlayerStrategies.Trained, customStrategy.Name)</option>
                                             }
                                         </select>
                                     </div>

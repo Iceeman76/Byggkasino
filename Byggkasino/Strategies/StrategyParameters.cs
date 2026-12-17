@@ -6,6 +6,9 @@ public sealed record StrategyParameters([property: JsonRequired] double Card, [p
 {
     private const double DefaultOpponentSweep = 8;
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; init; }
+
     public double OpponentSweep { get; init; } = DefaultOpponentSweep;
 
     public double[] Values() => [Card, Spade, Special, Sweep, Build, Risk, Retain, Endgame, OpponentSweep];

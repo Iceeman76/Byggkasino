@@ -15,13 +15,15 @@
 .lab-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 24px; margin-bottom: 24px; min-width: 0; }
 .lab-card h2 { margin: 0 0 16px; font-size: 20px; }
 .lab-card p { color: var(--muted); line-height: 1.6; font-size: 14px; margin: 12px 0; }
-.parameter-list { margin: 16px 0 0; }
-.parameter-row { display: flex; justify-content: space-between; gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); }
-.parameter-row dt { font-size: 14px; font-weight: 600; }
-.parameter-row dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
-.editable-parameter { align-items: center; }
-.editable-parameter dd { width: 92px; flex-shrink: 0; }
+.parameter-list { width: 100%; margin-top: 16px; border-collapse: collapse; table-layout: fixed; font-size: 14px; font-variant-numeric: tabular-nums; }
+.parameter-list th, .parameter-list td { padding: 14px 0; border-top: 1px solid var(--line); }
+.parameter-list th { padding-inline-end: 8px; text-align: left; font-weight: 600; overflow-wrap: anywhere; }
+.parameter-list thead th { color: var(--muted); font-size: 12px; }
+.parameter-list .parameter-before { width: clamp(68px, 22%, 100px); }
+.parameter-list .parameter-current { width: 92px; }
+.parameter-list .before-weight { padding-inline-end: 8px; color: var(--muted); overflow-wrap: anywhere; }
 .lab-card label { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.lab-card .strategy-name-field { margin: 16px 0; }
 .lab-card input { font: inherit; width: 100%; color: inherit; background: #080d17; border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
 .lab-card select { font: inherit; width: 100%; color: inherit; background: #080d17; border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
 .lab-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 16px 0 24px; }
@@ -68,7 +70,8 @@ h1[tabindex="-1"]:focus { outline: none; }
 .game-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; padding: 30px 0 40px; }
 .page-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; gap: 12px; }
 h1 { font-size: 24px; font-weight: 600; letter-spacing: -.5px; }
-.page-heading > span { color: var(--muted); font-size: 12px; }
+.move-help { display: inline-flex; align-items: center; gap: 7px; min-height: 28px; color: #b7c8d9; font-size: 13px; cursor: pointer; }
+.move-help input { width: 16px; height: 16px; flex-shrink: 0; margin: 0; accent-color: var(--accent); cursor: inherit; }
 .eyebrow { font-size: 10px; font-weight: 650; letter-spacing: 1.5px; color: var(--muted); margin-bottom: 13px; }
 .light { color: #a1b6ca; }
 .table-surround { padding: 10px; border-radius: 14px; background: #111a29; border: 1px solid #2a4058; box-shadow: 0 14px 30px #0004; }
@@ -199,21 +202,6 @@ h1 { font-size: 24px; font-weight: 600; letter-spacing: -.5px; }
   .lab-intro { margin-top: 12px; }
 }
 
-@media (max-width: 480px) {
-  .app-shell { padding: 0 12px; }
-  .header-controls { gap: 9px; }
-  .brand { font-size: 17px; gap: 7px; }
-  .brand-mark { width: 29px; height: 34px; font-size: 24px; }
-  .icon-button { padding: 7px; }
-  .switch-track { display: none; }
-  .active-table { padding: 10px 13px 20px; }
-  .card-row { gap: 10px; min-height: 71px; }
-  .playing-card, .card-back { width: 50px; height: 69px; }
-  .playing-card strong { font-size: 28px; }
-  .result-table { padding-left: 9px; padding-right: 9px; }
-  .result-table .lab-table { width: 100%; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
@@ -236,6 +224,10 @@ h1 { font-size: 24px; font-weight: 600; letter-spacing: -.5px; }
 .action-panel .game-actions { min-inline-size: 0; align-content: start; gap: 4px 8px; overflow: hidden auto; scrollbar-width: thin; }
 .action-panel button { min-block-size: 2rem; max-inline-size: 100%; padding: 4px 8px; overflow-wrap: anywhere; }
 .action-panel button:focus-visible { outline-offset: -2px; }
+.action-panel.has-move-warning { block-size: auto; grid-template-rows: auto auto; border-color: #896f42; gap: 8px; padding: 8px; }
+.action-panel.has-move-warning > p { white-space: normal; }
+.action-panel.has-move-warning strong { color: #e8c674; }
+.action-panel.has-move-warning .game-actions { overflow: visible; }
 .game-actions { display: flex; justify-content: center; align-items: center; gap: 12px; flex-wrap: wrap; }
 .button { min-height: 43px; padding: 13px 19px; border-radius: 7px; display: inline-flex; justify-content: center; align-items: center; font-size: 13px; font-weight: 600; transition: background .2s; }
 @media (max-width: 800px) {
@@ -277,6 +269,7 @@ h1 { font-size: 24px; font-weight: 600; letter-spacing: -.5px; }
 .setup-card, .history-card { padding: 22px 20px; margin-top: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .setup-card h2 { margin-bottom: 22px; }
 .setup-card label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 9px; }
+.setup-card label.move-help { display: flex; }
 .setup-card label > span { float: right; color: var(--muted); font-size: 10px; font-weight: 400; }
 .setup-card select { width: 100%; padding: 11px 10px; background: #080d17; border: 1px solid #35536f; border-radius: 6px; color: #d3e3f2; font-size: 12px; }
 .setup-card input[type="text"] { width: 100%; min-width: 0; padding: 9px; background: #080d17; border: 1px solid #35536f; border-radius: 6px; color: #d3e3f2; font: inherit; font-size: 12px; }
@@ -304,7 +297,12 @@ h1 { font-size: 24px; font-weight: 600; letter-spacing: -.5px; }
 #blazor-error-ui { display: none; background: #553827; color: #fff0de; padding: 16px; position: fixed; bottom: 0; left: 0; right: 0; z-index: 100; text-align: center; font-size: 14px; }
 #blazor-error-ui a { margin-left: 12px; }
 .card-row { --card-width: 61px; --card-height: 83px; }
-.board { position: relative; align-content: flex-start; min-height: var(--board-height, calc(2 * var(--card-height) + 14px)); }
+.board {
+  --board-reserve: calc(var(--card-height) + 14px);
+  position: relative;
+  align-content: flex-start;
+  min-height: calc(var(--board-content-height, var(--card-height)) + var(--board-reserve));
+}
 .board[data-positioned] > :is(.playing-card, .build-card, .computer-played-card) {
   position: absolute;
   left: var(--board-x, 0px);
@@ -359,10 +357,47 @@ h1 { font-size: 24px; font-weight: 600; letter-spacing: -.5px; }
 .lab-status.thinking { justify-content: flex-start; padding-inline: 0; }
 .lab-progress { display: block; width: 100%; height: 8px; accent-color: var(--accent); margin-bottom: 12px; }
 
-@media (max-width: 480px) {
-  .card-row { --card-width: 50px; --card-height: 69px; }
-}
-
 @media (max-width: 800px) {
   .computer-moves { order: 3; margin-top: 0; }
+}
+
+@media (max-width: 480px) {
+  .app-shell { padding-inline: 10px; }
+  .masthead { min-height: 56px; height: auto; flex-wrap: wrap; gap: 0 8px; }
+  .header-controls { gap: 8px; }
+  .header-controls > * { display: inline-flex; align-items: center; min-height: 44px; }
+  .brand { font-size: 17px; gap: 7px; }
+  .brand-mark { width: 29px; height: 34px; font-size: 24px; }
+  .icon-button { padding: 7px; }
+  .switch-track { display: none; }
+  .game-layout { padding-top: 12px; gap: 10px; }
+  .page-heading h1 { font-size: 20px; }
+  .move-help { min-height: 44px; }
+  .table-surround { padding: 5px; }
+  .table-top { min-height: 0; }
+  .table-caption { height: 34px; padding-inline: 12px; }
+  .active-table { min-height: 0; padding: 5px 12px 12px; column-gap: 8px; }
+  .turn-heading { gap: 8px; }
+  .avatar { width: 32px; height: 32px; flex-shrink: 0; }
+  .turn-heading h2 { font-size: 20px; }
+  .turn-score { gap: 0; }
+  .turn-score strong { font-size: 25px; }
+  .card-zone { margin-top: 12px; }
+  .card-zone h3 { margin-bottom: 8px; }
+  .hand-zone { padding-top: 10px; }
+  .card-row { --card-width: 50px; --card-height: 69px; gap: 10px; }
+  .hand-zone .card-row { min-height: var(--card-height); }
+  .board { --board-reserve: 0px; }
+  .playing-card, .card-back { width: 50px; height: 69px; }
+  .playing-card strong { font-size: 28px; }
+  .welcome-table { min-height: 170px; padding: 16px 12px; }
+  .decorative-cards { margin-bottom: 0; }
+  .opening-cards { gap: 8px; }
+  .opening-card { width: 58px; }
+  .result-table .lab-table { width: 100%; }
+  .table-footer { gap: 4px 12px; padding: 8px; }
+  .action-panel { block-size: auto; min-block-size: 4.25rem; grid-template-rows: auto 1fr; padding: 6px 8px; }
+  .action-panel > p { white-space: normal; }
+  .action-panel .game-actions { overflow: visible; }
+  .action-panel button { min-block-size: 44px; }
 }

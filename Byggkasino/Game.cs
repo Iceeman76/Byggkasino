@@ -13,12 +13,11 @@ public sealed class Game
     private readonly HashSet<Card> publicCards = [];
     private readonly IReadOnlyList<Card>[] sweepViews;
     private readonly List<Card>[] sweeps;
-    private readonly Stack<int> sweepOwners;
     private int deckPosition;
     private int? lastCapture;
     private IReadOnlyList<Move>? moveCandidates;
 
-    public Game(int playerCount, int dealer, Random random)
+    public Game(int playerCount, int dealer, Random random, bool requireCompleteCapture = false)
     {
         if (playerCount is < 2 or > 4)
         {
@@ -27,6 +26,7 @@ public sealed class Game
 
         Dealer = dealer;
         PlayerCount = playerCount;
+        RequireCompleteCapture = requireCompleteCapture;
         CurrentPlayer = OpeningPlayer;
         deck = [.. Card.Deck];
         hands = CreatePiles(playerCount);
@@ -35,7 +35,6 @@ public sealed class Game
         capturedViews = PileViews(captured);
         sweeps = CreatePiles(playerCount);
         sweepViews = PileViews(sweeps);
-        sweepOwners = [];
         Table = table.AsReadOnly();
         random.Shuffle(deck);
         Deal();
@@ -45,6 +44,7 @@ public sealed class Game
     {
         Dealer = source.Dealer;
         PlayerCount = source.PlayerCount;
+        RequireCompleteCapture = source.RequireCompleteCapture;
         CurrentPlayer = source.CurrentPlayer;
         Packet = source.Packet;
         CardMajorityPoints = source.CardMajorityPoints;
@@ -61,11 +61,11 @@ public sealed class Game
         handViews = PileViews(hands);
         capturedViews = PileViews(captured);
         sweepViews = PileViews(sweeps);
-        sweepOwners = new Stack<int>(source.sweepOwners.Reverse());
     }
 
     public int Dealer { get; }
     public int PlayerCount { get; }
+    public bool RequireCompleteCapture { get; }
     public int OpeningPlayer => (Dealer + 1) % PlayerCount;
     public int CurrentPlayer { get; private set; }
     public int Packet { get; private set; }
@@ -86,21 +86,34 @@ public sealed class Game
     public IReadOnlyList<Card> SweepCards(int player) => sweepViews[player];
     internal Game Copy() => new(this);
 
-    public Move ChooseMove(IPlayerStrategy strategy, Random random)
+    public Move ChooseMove(IPlayerStrategy strategy, Random random) => strategy.ChooseMove(CreateStrategyContext(), random);
+
+    public double OpponentSweepRisk(Move move)
+    {
+        var playedMove = move.Kind is MoveKind.Build ? IncludeCoveredBuilds(move) : move;
+        var addedValue = playedMove.Kind switch
+        {
+            MoveKind.Build => playedMove.Card.Rank + MoveRules.SelectedIndices(playedMove.Selection).Sum(index => Table[index].TotalValue),
+            MoveKind.Trail => playedMove.Card.Rank,
+            _ => 0
+        };
+
+        return WeightedStrategy.OpponentSweepRisk(CreateStrategyContext(), playedMove, addedValue);
+    }
+
+    private StrategyContext CreateStrategyContext()
     {
         var oppositionCards = hands.Sum(hand => hand.Count) - hands[CurrentPlayer].Count;
         var unseen = Card.Deck.Where(card => publicCards.Contains(card) is false && hands[CurrentPlayer].Contains(card) is false).ToArray();
         var lastTurn = RemainingDeck == 0 && hands.Sum(hand => hand.Count) == 1;
         var next = (CurrentPlayer + 1) % PlayerCount;
         var nextHandSize = hands[next].Count == 0 && RemainingDeck > 0 ? 4 : hands[next].Count;
-        var context = new StrategyContext(Table, MoveCandidates, Array.AsReadOnly(unseen), oppositionCards, lastTurn, lastCapture == CurrentPlayer)
+        return new StrategyContext(Table, MoveCandidates, Array.AsReadOnly(unseen), oppositionCards, lastTurn, lastCapture == CurrentPlayer)
         {
             CurrentPlayer = CurrentPlayer,
             NextPlayer = next,
             NextPlayerHandSize = nextHandSize
         };
-
-        return strategy.ChooseMove(context, random);
     }
 
     public TurnResult Play(Move move)
@@ -206,22 +219,23 @@ public sealed class Game
     private static List<Card>[] CreatePiles(int count) => Enumerable.Range(0, count).Select(_ => new List<Card>()).ToArray();
     private static List<Card>[] CopyPiles(List<Card>[] piles) => piles.Select(pile => new List<Card>(pile)).ToArray();
     private static IReadOnlyList<Card>[] PileViews(List<Card>[] piles) => piles.Select(pile => (IReadOnlyList<Card>)pile.AsReadOnly()).ToArray();
-    private MoveRules Rules() => new(Table, Hand(CurrentPlayer), CurrentPlayer, false);
+    private MoveRules Rules() => new(Table, Hand(CurrentPlayer), CurrentPlayer, false, RequireCompleteCapture);
 
     private bool RecordSweep(int player, Card card)
     {
-        if (sweepOwners.TryPeek(out var owner) && owner != player)
-        {
-            sweepOwners.Pop();
-            sweeps[owner].RemoveAt(sweeps[owner].Count - 1);
-
-            return true;
-        }
-
-        sweepOwners.Push(player);
         sweeps[player].Add(card);
 
-        return false;
+        if (sweeps.Any(pile => pile.Count == 0))
+        {
+            return false;
+        }
+
+        foreach (var pile in sweeps)
+        {
+            pile.RemoveAt(pile.Count - 1);
+        }
+
+        return true;
     }
 
     private void Deal()

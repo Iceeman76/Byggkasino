@@ -43,7 +43,7 @@ Play exactly one card from your hand. You can capture table cards, make or exten
 - Take a loose card or a group of loose cards whose values add up to the capture value of your hand card. A seven can take a loose seven and also a separate three plus four in the same turn. Each table card can belong to only one group.
 - Loose cards and simple builds can belong to the same capture group. A jack can take a seven build and a four build together, or an eight build and a loose three.
 - A build with several parts is captured as a unit. You can match either the value of one part or the total value of all its parts. For example, a **2 × 6** build can be taken with a six or a queen.
-- Put the played card and everything it captured in your own pile. You can choose which eligible cards or groups to take.
+- Put the played card and everything it captured in your own pile. By default, you can choose which eligible cards or groups to take. Enable **Ta alla möjliga grupper vid fångst** to require every group that can be added to a capture. If possible groups overlap, choose between them. Playing a card to the table and building are still allowed.
 
 #### Build
 
@@ -54,7 +54,7 @@ Play exactly one card from your hand. You can capture table cards, make or exten
 
 ### Sweeps and the end of a deal
 
-A capture that empties the table is a sweep, called a *tabbe*. When an opponent earns a sweep and you have an outstanding sweep, the two cancel. Sweeps that remain at the end of the deal are worth one point each.
+A capture that empties the table is a sweep, called a *tabbe*. When every player has at least one outstanding sweep, one sweep per player is cancelled. Sweeps that remain at the end of the deal are worth one point each.
 
 After the final turn, any cards left on the table go to the last player who captured. If nobody captured during the deal, the dealer receives those cards. The cards count toward the usual scoring categories.
 
@@ -78,6 +78,8 @@ Score each deal in full. The sole leader wins once they have at least 16 points.
 Open **Strategilabb** to run a tournament between two to four selected strategies. Every strategy plays in every match to 16 points, with seats shuffled before each match. The standings show wins, win share, and average points. Enter a random seed to repeat a run.
 
 The strategy lab also compares and trains strategies on individual deals. The optimizer varies nine weights and validates the result on a separate set of deals. You can adjust how strongly the computer avoids leaving a sweep, import or export strategy JSON, and save a strategy for use at the game table.
+
+The capture rule is shared by the game table and strategy lab. Pass `--complete-capture` to the command-line simulator to use it for comparisons, benchmarks, or training.
 
 The computer uses visible cards and its own hand to estimate capture and sweep risks. Its search limits the candidate moves on unusually large tables. The rules engine checks manual moves against the full table.
 

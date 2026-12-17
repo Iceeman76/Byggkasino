@@ -170,7 +170,7 @@ function refreshBoard() {
 
   slotPositions = nextSlots;
   const bottom = occupied.reduce((edge, position) => Math.max(edge, position.y + height), height);
-  board.style.setProperty("--board-height", `${bottom + rowGap + height}px`);
+  board.style.setProperty("--board-content-height", `${bottom}px`);
   board.dataset.positioned = "";
 }
 

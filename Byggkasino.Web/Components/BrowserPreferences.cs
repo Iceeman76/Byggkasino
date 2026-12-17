@@ -5,6 +5,8 @@ namespace Byggkasino.Web.Components;
 
 internal sealed class BrowserPreferences(IJSRuntime javaScript)
 {
+    public const string CompleteCaptureKey = "complete-capture";
+
     public async ValueTask<string?> GetAsync(string key)
     {
         try

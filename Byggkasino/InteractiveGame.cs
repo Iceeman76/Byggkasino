@@ -8,11 +8,11 @@ public sealed class InteractiveGame
     private int[] seats;
     private int dealer;
 
-    public InteractiveGame(int playerCount, bool singleDeal, Random random) : this(playerCount, singleDeal, random, random.Next(playerCount))
+    public InteractiveGame(int playerCount, bool singleDeal, Random random, bool requireCompleteCapture = false) : this(playerCount, singleDeal, random, random.Next(playerCount), requireCompleteCapture)
     {
     }
 
-    public InteractiveGame(int playerCount, bool singleDeal, Random random, int dealer)
+    public InteractiveGame(int playerCount, bool singleDeal, Random random, int dealer, bool requireCompleteCapture = false)
     {
         this.random = random;
         this.singleDeal = singleDeal;
@@ -20,7 +20,7 @@ public sealed class InteractiveGame
         totals = new int[playerCount];
         Totals = Array.AsReadOnly(totals);
         this.dealer = dealer;
-        Deal = new Game(playerCount, dealer, random);
+        Deal = new Game(playerCount, dealer, random, requireCompleteCapture);
     }
 
     private InteractiveGame(InteractiveGame source)
@@ -96,6 +96,6 @@ public sealed class InteractiveGame
             .Select(seat => Array.IndexOf(seats, seat))
             .First(index => index >= 0);
         DealNumber++;
-        Deal = new Game(seats.Length, dealer, random) { CardMajorityPoints = NextCardMajorityPoints };
+        Deal = new Game(seats.Length, dealer, random, Deal.RequireCompleteCapture) { CardMajorityPoints = NextCardMajorityPoints };
     }
 }

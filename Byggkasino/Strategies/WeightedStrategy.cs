@@ -7,15 +7,11 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
     public Move ChooseMove(StrategyContext context, Random random)
     {
         var tableWeights = context.Table.Select(entry => entry.Cards.Sum(Weight)).ToArray();
-        var total = tableWeights.Sum();
-        var unknown = new int[17];
-        foreach (var card in context.UnseenCards)
-        {
-            unknown[card.HandValue]++;
-        }
-
+        var lastCaptureBonus = context.LastTurn && context.SideHadLastCapture is false ? tableWeights.Sum() * parameters.Endgame : 0;
+        var unknown = UnseenValues(context);
         var threat = OpponentMatchChance(context, unknown);
         var knownOpponentValues = 0;
+        var knownNextPlayerValues = 0;
 
         if (context.CurrentPlayer is int currentPlayer)
         {
@@ -23,13 +19,21 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
             {
                 if (entry.IsBuild && entry.Owner >= 0 && entry.Owner != currentPlayer)
                 {
-                    knownOpponentValues |= 1 << entry.Value;
+                    var cover = 1 << entry.Value;
+                    knownOpponentValues |= cover;
+
+                    if (entry.Owner == context.NextPlayer)
+                    {
+                        knownNextPlayerValues |= cover;
+                    }
                 }
             }
         }
 
         var nextHandSize = context.NextPlayerHandSize ?? context.OpponentHandSize;
         var assessSweeps = parameters.OpponentSweep > 0 && context.LastTurn is false && nextHandSize > 0;
+        var assessKnownTrailCaptures = parameters.Risk > 0 && context.LastTurn is false && nextHandSize > 0 && knownNextPlayerValues is not 0;
+        var looseGroupWeights = assessKnownTrailCaptures ? LooseGroupWeights(context.Table, tableWeights) : [];
         var capturableValueCards = context.LegalMoves.Where(move => move.Kind is MoveKind.Capture && move.Card.Points > 0).Select(move => move.Card).ToHashSet();
         var sweepRisks = new Dictionary<(MoveKind Kind, ulong Selection, int AddedValue), double>();
         var best = context.LegalMoves[0];
@@ -56,7 +60,6 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
             }
 
             var cardWeight = Weight(move.Card);
-            var remaining = total - selectedWeight;
             var all = BitOperations.PopCount(move.Selection) == context.Table.Count;
             var buildCaptureValues = move.Kind == MoveKind.Build ? TableEntry.BuildCaptureValues(move.BuildValue, totalBuildValue) : 0;
             var buildThreat = 0.0;
@@ -71,11 +74,10 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
             var retention = parameters.Retain * (cardWeight + Math.Max(0, move.Card.HandValue - 9) * 0.06);
             var score = move.Kind switch
             {
-                MoveKind.Capture => selectedWeight + cardWeight + (all ? parameters.Sweep : 0) +
-                                    (context.LastTurn && context.SideHadLastCapture is false ? remaining * parameters.Endgame : 0),
+                MoveKind.Capture => selectedWeight + cardWeight + (all ? parameters.Sweep : 0) + lastCaptureBonus,
                 MoveKind.Build => parameters.Build * (selectedWeight + cardWeight) * (1 - buildThreat) -
                                   parameters.Risk * buildThreat * (selectedWeight + cardWeight),
-                _ => -parameters.Risk * cardWeight * TrailRisk(move.Card, context.Table, threat)
+                _ => -parameters.Risk * TrailRisk(move.Card, cardWeight, context.Table, threat, looseGroupWeights, knownNextPlayerValues)
                      + (context.LastTurn && context.SideHadLastCapture ? cardWeight : 0)
             };
             score -= retention;
@@ -111,6 +113,18 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
 
     private double Weight(Card card) => parameters.Card + (card.Suit == Suit.Spades ? parameters.Spade : 0) + card.Points * parameters.Special;
 
+    private static int[] UnseenValues(StrategyContext context)
+    {
+        var values = new int[17];
+
+        foreach (var card in context.UnseenCards)
+        {
+            values[card.HandValue]++;
+        }
+
+        return values;
+    }
+
     private static double[] OpponentMatchChance(StrategyContext context, int[] unknown)
     {
         var result = new double[17];
@@ -145,6 +159,13 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
         }
 
         return matches;
+    }
+
+    internal static double OpponentSweepRisk(StrategyContext context, Move move, int addedValue)
+    {
+        var nextHandSize = context.NextPlayerHandSize ?? context.OpponentHandSize;
+
+        return context.LastTurn || nextHandSize == 0 ? 0 : OpponentSweepRisk(context, move, addedValue, UnseenValues(context), nextHandSize);
     }
 
     private static double OpponentSweepRisk(StrategyContext context, Move move, int addedValue, int[] unknown, int nextHandSize)
@@ -223,7 +244,31 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
         static int PossibleValues(TableEntry entry) => entry.Parts == 1 ? allCaptureValues & (-1 << entry.Value) : entry.CaptureValues;
     }
 
-    private static double TrailRisk(Card card, IReadOnlyList<TableEntry> table, double[] threat)
+    private static double[] LooseGroupWeights(IReadOnlyList<TableEntry> table, double[] tableWeights)
+    {
+        var weights = new double[17];
+        Array.Fill(weights, double.NegativeInfinity);
+        weights[0] = 0;
+
+        for (var index = 0; index < table.Count; index++)
+        {
+            var entry = table[index];
+
+            if (entry.IsBuild)
+            {
+                continue;
+            }
+
+            for (var sum = weights.Length - 1; sum >= entry.Value; sum--)
+            {
+                weights[sum] = Math.Max(weights[sum], weights[sum - entry.Value] + tableWeights[index]);
+            }
+        }
+
+        return weights;
+    }
+
+    private static double TrailRisk(Card card, double cardWeight, IReadOnlyList<TableEntry> table, double[] threat, double[] looseGroupWeights, int knownNextPlayerValues)
     {
         var reachable = 1 << card.Rank;
         foreach (var entry in table)
@@ -237,10 +282,16 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
         var risk = 0.0;
         for (var value = 2; value <= 16; value++)
         {
-            if ((reachable & (1 << value)) is not 0)
+            var valueMask = 1 << value;
+
+            if ((reachable & valueMask) is 0)
             {
-                risk = Math.Max(risk, threat[value] * (value == card.Rank ? 1 : 0.65));
+                continue;
             }
+
+            var knownCover = looseGroupWeights.Length > 0 && (knownNextPlayerValues & valueMask) is not 0;
+            var captureRisk = knownCover ? cardWeight + looseGroupWeights[value - card.Rank] : cardWeight * threat[value] * (value == card.Rank ? 1 : 0.65);
+            risk = Math.Max(risk, captureRisk);
         }
 
         return risk;

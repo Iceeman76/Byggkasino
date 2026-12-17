@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Byggkasino;
 
-public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Card> hand, int player, bool partners)
+public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Card> hand, int player, bool partners, bool requireCompleteCapture = false)
 {
     private readonly Dictionary<(int Value, bool IncludeSimpleBuilds), IReadOnlyList<ulong>> groupsByValue = [];
     private readonly Dictionary<(int Value, bool IncludeSimpleBuilds), IReadOnlyList<ulong>> combinationsByValue = [];
@@ -24,7 +24,7 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
         var free = entries.Where(entry => entry.IsBuild is false).Select(entry => entry.Value).ToArray();
         var builds = entries.Where(entry => entry.IsBuild).ToArray();
 
-        if (CanCaptureAll(free, builds, card.HandValue))
+        if (CanCaptureAll(free, builds, card.HandValue) && (requireCompleteCapture is false || CompleteCapture(card.HandValue, selection) == selection))
         {
             yield return new Move(card, MoveKind.Capture, selection);
         }
@@ -86,18 +86,47 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
 
         return FromSubset([.. builds, .. valuable])
             .Concat(FromSubset([.. builds, .. free.TakeLast(12)]))
+            .Concat(requireCompleteCapture ? CompleteCaptures() : [])
             .Distinct();
+    }
+
+    private IEnumerable<Move> CompleteCaptures()
+    {
+        var wholeTable = (1UL << table.Count) - 1;
+
+        foreach (var card in hand)
+        {
+            var selection = CompleteCapture(card.HandValue, 0);
+
+            if (selection is not 0 && KeepsCommitments(card, selection))
+            {
+                yield return new Move(card, MoveKind.Capture, selection);
+            }
+
+            if (selection != wholeTable)
+            {
+                foreach (var sweep in MatchingMoves(card, wholeTable).Where(move => move.Kind is MoveKind.Capture))
+                {
+                    yield return sweep;
+                }
+            }
+        }
     }
 
     private IEnumerable<Move> FromSubset(int[] indices)
     {
-        var rules = new MoveRules(indices.Select(index => table[index]).ToArray(), hand, player, partners);
+        var rules = new MoveRules(indices.Select(index => table[index]).ToArray(), hand, player, partners, requireCompleteCapture);
         foreach (var move in rules.LegalMoves())
         {
             ulong selection = 0;
             foreach (var index in SelectedIndices(move.Selection))
             {
                 selection |= 1UL << indices[index];
+            }
+
+            if (requireCompleteCapture && move.Kind is MoveKind.Capture)
+            {
+                selection = CompleteCapture(move.Card.HandValue, selection);
             }
 
             yield return move with { Selection = selection };
@@ -232,6 +261,53 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
 
     private IEnumerable<ulong> CaptureSelections(int value)
     {
+        var (matchingBuilds, includeSimpleBuilds) = CaptureOptions(value);
+        var combinations = GroupCombinations(value, includeSimpleBuilds);
+
+        if (requireCompleteCapture)
+        {
+            var groups = Groups(value, includeSimpleBuilds);
+
+            foreach (var combination in combinations.Where(combination => groups.All(group => (combination & group) is not 0)))
+            {
+                yield return combination | matchingBuilds;
+            }
+
+            yield break;
+        }
+
+        foreach (var combination in combinations)
+        {
+            foreach (var capture in IncludeOptional(combination, matchingBuilds))
+            {
+                yield return capture;
+            }
+        }
+    }
+
+    private ulong CompleteCapture(int value, ulong selection)
+    {
+        if (selection == (1UL << table.Count) - 1)
+        {
+            return selection;
+        }
+
+        var (matchingBuilds, includeSimpleBuilds) = CaptureOptions(value);
+        selection |= matchingBuilds;
+
+        foreach (var group in Groups(value, includeSimpleBuilds))
+        {
+            if ((selection & group) is 0)
+            {
+                selection |= group;
+            }
+        }
+
+        return selection;
+    }
+
+    private (ulong MatchingBuilds, bool IncludeSimpleBuilds) CaptureOptions(int value)
+    {
         ulong matchingBuilds = 0;
         var includeSimpleBuilds = false;
 
@@ -249,13 +325,7 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
             }
         }
 
-        foreach (var combination in GroupCombinations(value, includeSimpleBuilds))
-        {
-            foreach (var capture in IncludeOptional(combination, matchingBuilds))
-            {
-                yield return capture;
-            }
-        }
+        return (matchingBuilds, includeSimpleBuilds);
     }
 
     private HashSet<ulong> BuildSelections(Card card, int value)

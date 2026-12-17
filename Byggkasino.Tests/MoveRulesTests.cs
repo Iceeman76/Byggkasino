@@ -29,6 +29,36 @@ public sealed class MoveRulesTests
     }
 
     [Test]
+    public void CompleteCaptureLetsPlayersChooseBetweenOverlappingGroups()
+    {
+        var seven = new Card(Suit.Hearts, 7);
+        var build = new TableEntry([new(Suit.Clubs, 2), new(Suit.Clubs, 5)], 7, 1, 1, 1);
+        var rules = new MoveRules([Loose(7), Loose(3), Loose(4), Loose(4, Suit.Diamonds), build], [seven], 0, false, requireCompleteCapture: true);
+        Move[] expected = [new(seven, MoveKind.Capture, 0b10111), new(seven, MoveKind.Capture, 0b11011)];
+
+        Assert.That(rules.CandidateMoves().Where(move => move.Kind is MoveKind.Capture), Is.EquivalentTo(expected));
+        Assert.That(rules.MatchingMoves(seven, 0b00111), Is.Empty);
+        Assert.That(rules.MatchingMoves(seven, 0), Is.EqualTo(new[] { new Move(seven, MoveKind.Trail) }));
+
+        foreach (var move in expected)
+        {
+            Assert.That(rules.MatchingMoves(seven, move.Selection), Does.Contain(move));
+        }
+    }
+
+    [Test]
+    public void CaptureCandidatesIncludeGroupsOutsideTheSearchSubset()
+    {
+        var two = new Card(Suit.Hearts, 2);
+        Card[] cards = [new(Suit.Clubs, 2), .. Card.Deck.Where(card => card.Rank >= 3).Take(14), new(Suit.Diamonds, 2), new(Suit.Spades, 2)];
+        var rules = new MoveRules(cards.Select(TableEntry.Loose).ToArray(), [two], 0, false, requireCompleteCapture: true);
+        var completeCapture = new Move(two, MoveKind.Capture, 1UL | (1UL << 15) | (1UL << 16));
+
+        Assert.That(rules.CandidateMoves().Where(move => move.Kind is MoveKind.Capture), Is.EqualTo(new[] { completeCapture }));
+        Assert.That(rules.MatchingMoves(two, completeCapture.Selection), Does.Contain(completeCapture));
+    }
+
+    [Test]
     public void DoubleSixCanBeCapturedAtItsPartValueOrItsTotal()
     {
         var six = new Card(Suit.Hearts, 6);
