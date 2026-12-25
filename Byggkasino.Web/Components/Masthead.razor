@@ -8,16 +8,27 @@
         else
         {
             <a class="text-button" href="strategies">Strategilabb</a>
-            <button type="button" class="turbo-switch" role="switch" aria-checked="@Turbo.ToString().ToLowerInvariant()" @onclick="ToggleTurbo"><span class="switch-track"><span></span></span>Turbo</button>
+            <fieldset class="speed-control" aria-label="Speltempo">
+                @foreach (var (speed, label) in Speeds)
+                {
+                    <label>
+                        <input type="radio" name="game-speed" value="@speed" checked="@(Speed == speed)" @onchange="() => SpeedChanged.InvokeAsync(speed)" />
+                        <span>@label</span>
+                    </label>
+                }
+            </fieldset>
             <button type="button" class="icon-button" aria-pressed="@Sound.ToString().ToLowerInvariant()" @onclick="ToggleSound">@(Sound ? "Ljud på" : "Ljud av")</button>
         }
     </nav>
 </header>
 
 @code {
+    private static readonly (GameSpeed Speed, string Label)[] Speeds =
+        [(GameSpeed.Slow, "Långsam"), (GameSpeed.Normal, "Normal"), (GameSpeed.Fast, "Snabb")];
+
     [Parameter] public bool IsLab { get; set; }
-    [Parameter] public bool Turbo { get; set; }
+    [Parameter] public GameSpeed Speed { get; set; } = GameSpeed.Normal;
     [Parameter] public bool Sound { get; set; }
-    [Parameter] public EventCallback ToggleTurbo { get; set; }
+    [Parameter] public EventCallback<GameSpeed> SpeedChanged { get; set; }
     [Parameter] public EventCallback ToggleSound { get; set; }
 }

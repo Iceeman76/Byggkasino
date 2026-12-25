@@ -53,18 +53,33 @@ a { color: inherit; }
 h1, h2, h3, p { margin: 0; }
 h1[tabindex="-1"]:focus { outline: none; }
 .app-shell { max-width: 1360px; margin: auto; padding: 0 40px; }
+.app-update:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: min(1280px, calc(100% - 32px));
+  margin: 12px auto 0;
+  padding: 12px 16px;
+  background: #142d40;
+  border: 1px solid #2c536b;
+  border-radius: 9px;
+}
+.app-update p { font-size: 14px; }
 .masthead { height: 84px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; font-size: 23px; font-weight: 650; letter-spacing: -.5px; }
 .brand-mark { display: grid; place-items: center; width: 42px; height: 42px; color: var(--accent); background: #142d40; border: 1px solid #2c536b; border-radius: 9px; font-size: 35px; }
 .icon-button { background: var(--surface); color: #b7c8d9; border: 1px solid var(--line); padding: 10px 15px; border-radius: 7px; font-size: 12px; }
 .icon-button:hover { background: #19283c; }
 .header-controls { display: flex; align-items: center; gap: 16px; }
-.turbo-switch { display: flex; align-items: center; gap: 8px; color: var(--muted); background: transparent; font-size: 12px; padding: 8px 0; }
-.switch-track { width: 32px; height: 18px; padding: 3px; border-radius: 12px; background: #33445b; transition: background .2s; }
-.switch-track > span { display: block; width: 12px; height: 12px; border-radius: 50%; background: #d2dfef; transition: transform .2s; }
-.turbo-switch[aria-checked="true"] { color: var(--accent); }
-.turbo-switch[aria-checked="true"] .switch-track { background: #287e90; }
-.turbo-switch[aria-checked="true"] .switch-track > span { transform: translateX(14px); }
+.speed-control { display: flex; min-inline-size: 0; margin: 0; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.speed-control label { position: relative; cursor: pointer; }
+.speed-control input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.speed-control span { display: grid; min-height: 32px; place-items: center; padding: 0 9px; border-radius: 5px; color: #b7c8d9; font-size: 12px; }
+.speed-control label:hover span { background: #19283c; }
+.speed-control input:checked + span { background: #214456; color: #d4f7ff; }
+.speed-control input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
 .last-round-label { padding: 5px 9px; border: 1px solid #e8c674; border-radius: 6px; background: #3e3420; color: #fff0c3; font-size: 10px; font-weight: 700; letter-spacing: 1px; white-space: nowrap; }
 .history-list.expanded { max-height: 65vh; overflow-y: auto; padding-right: 8px; }
 .game-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; padding: 30px 0 40px; }
@@ -314,8 +329,10 @@ h1 { font-size: 24px; font-weight: 600; letter-spacing: -.5px; }
 .board[data-positioned] > .board-placeholder { display: none; }
 .computer-played-card { display: block; flex-shrink: 0; animation: computer-card-arrive 180ms ease-out both; }
 .computer-played-card > .playing-card { outline: 2px solid var(--accent); outline-offset: 3px; }
-.board[data-fast-preview="true"] { --computer-move-transition: 110ms; }
-.board[data-fast-preview="true"] .computer-played-card { animation-duration: 110ms; }
+.board[data-computer-speed="Slow"] { --computer-move-transition: 400ms; }
+.board[data-computer-speed="Slow"] .computer-played-card { animation-duration: 260ms; }
+.board[data-computer-speed="Fast"] { --computer-move-transition: 110ms; }
+.board[data-computer-speed="Fast"] .computer-played-card { animation-duration: 110ms; }
 .resolving-computer-move[data-computer-move="capture"] > :is(.selected, .computer-played-card) { animation: computer-capture var(--computer-move-transition, 210ms) ease-in both; }
 .resolving-computer-move[data-computer-move="build"] > :is(.selected, .computer-played-card) { animation: computer-build var(--computer-move-transition, 210ms) ease-in both; }
 @keyframes computer-card-arrive {
@@ -364,12 +381,12 @@ h1 { font-size: 24px; font-weight: 600; letter-spacing: -.5px; }
 @media (max-width: 480px) {
   .app-shell { padding-inline: 10px; }
   .masthead { min-height: 56px; height: auto; flex-wrap: wrap; gap: 0 8px; }
-  .header-controls { gap: 8px; }
+  .header-controls { gap: 8px; flex-wrap: wrap; }
   .header-controls > * { display: inline-flex; align-items: center; min-height: 44px; }
   .brand { font-size: 17px; gap: 7px; }
   .brand-mark { width: 29px; height: 34px; font-size: 24px; }
   .icon-button { padding: 7px; }
-  .switch-track { display: none; }
+  .speed-control span { min-height: 44px; padding-inline: 6px; }
   .game-layout { padding-top: 12px; gap: 10px; }
   .page-heading h1 { font-size: 20px; }
   .move-help { min-height: 44px; }

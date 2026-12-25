@@ -10,9 +10,9 @@ You need the .NET 11 SDK.
 dotnet run --project Byggkasino.Web
 ```
 
-Open the game table and choose the number of players, whether you want to play yourself, and a strategy for each computer player. Turbo shortens the pauses between computer moves. [Local game table](http://localhost:5177)
+Open the game table and choose the number of players, whether you want to play yourself, and a strategy for each computer player. Choose **Långsam**, **Normal**, or **Snabb** to set the pace of dealing and computer moves. The browser remembers your choice. [Local game table](http://localhost:5177)
 
-The interface is in Swedish. Select a hand card and the table cards or builds you want to use, or drag the hand card onto the table. Use the empty slot or double-click a hand card to play it without capturing or building. **Ångra drag** undoes your latest move and any computer responses before the next deal starts.
+The interface is in Swedish. Select a hand card and the table cards or builds you want to use, or drag the hand card onto the table. Double-click a hand card to capture with it or choose between its possible captures. When that card has no legal capture, double-click or use the empty slot to lay it out. **Ångra drag** undoes your latest move and any computer responses before the next deal starts.
 
 ## Rules
 
@@ -36,21 +36,21 @@ The Swedish card faces show **E**, **Kn**, **D**, and **K** for ace, jack, queen
 
 ### Taking a turn
 
-Play exactly one card from your hand. You can capture table cards, make or extend a build, or leave the played card face up on the table. You may play a card to the table even when it could capture, as long as you keep the cover cards for any builds you leave behind.
+Play exactly one card from your hand. You may capture or make a legal build. You may leave the played card face up on the table without building if that card has no legal capture, even when another card in your hand can capture.
 
 #### Capture
 
-- Take a loose card or a group of loose cards whose values add up to the capture value of your hand card. A seven can take a loose seven and also a separate three plus four in the same turn. Each table card can belong to only one group.
+- When capturing, take every group you can add to the capture. A seven must take both a loose seven and a separate three plus four if both are on the table. If groups overlap, choose between them. Each table card can belong to only one group.
 - Loose cards and simple builds can belong to the same capture group. A jack can take a seven build and a four build together, or an eight build and a loose three.
 - A build with several parts is captured as a unit. You can match either the value of one part or the total value of all its parts. For example, a **2 × 6** build can be taken with a six or a queen.
-- Put the played card and everything it captured in your own pile. By default, you can choose which eligible cards or groups to take. Enable **Ta alla möjliga grupper vid fångst** to require every group that can be added to a capture. If possible groups overlap, choose between them. Playing a card to the table and building are still allowed.
+- Put the played card and everything it captured in your own pile.
 
 #### Build
 
-- A simple build is one group of cards with a declared value. A build with several parts has the same value in every part. For example, playing a seven on a loose seven can make **2 × 7** if you keep another seven as cover, or a simple **14** if you keep an ace as cover.
+- A simple build is one group of cards with a declared value. A build with several parts has the same value in every part. For example, play a nine on two loose aces and a jack to make **2 × 11** with a jack as cover.
 - Keep a card on hand whose capture value matches the declared value whenever you create, raise, or leave one of your builds on the table. An opponent can capture or build on it too.
-- Raise a simple build by adding your played card and any loose table cards needed to reach the new value. For example, add a seven and a loose ace to a five build to make thirteen. A loose king can form a second part, making **2 × 13**, if you keep a king in hand.
-- To raise a double build, add your played card to one part and a loose table card of the same building value to the other. For example, two aces can raise **2 × 13** to **2 × 14** if you keep another ace in hand. You can also extend an existing build by adding another part of the same value. A single *storan* covers both parts of a **2 × 16** build such as nine plus seven and ten plus six.
+- Raise a simple build by adding your played card and any loose table cards needed to reach the new value. For example, add a seven and a loose ace to a five build to make thirteen if you keep a king in hand.
+- To raise a double build, add your played card to one part and a loose table card of the same building value to the other. For example, two aces can raise **2 × 13** to **2 × 14** if you keep another ace in hand.
 
 ### Sweeps and the end of a deal
 
@@ -78,8 +78,6 @@ Score each deal in full. The sole leader wins once they have at least 16 points.
 Open **Strategilabb** to run a tournament between two to four selected strategies. Every strategy plays in every match to 16 points, with seats shuffled before each match. The standings show wins, win share, and average points. Enter a random seed to repeat a run.
 
 The strategy lab also compares and trains strategies on individual deals. The optimizer varies nine weights and validates the result on a separate set of deals. You can adjust how strongly the computer avoids leaving a sweep, import or export strategy JSON, and save a strategy for use at the game table.
-
-The capture rule is shared by the game table and strategy lab. Pass `--complete-capture` to the command-line simulator to use it for comparisons, benchmarks, or training.
 
 The computer uses visible cards and its own hand to estimate capture and sweep risks. Its search limits the candidate moves on unusually large tables. The rules engine checks manual moves against the full table.
 

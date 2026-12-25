@@ -32,15 +32,15 @@ public sealed partial class GameTable : IDisposable
     private int humanCount = 1;
     private Card? handCard;
     private MoveWarning? moveWarning;
-    private Move[] additionalDropMoves = [];
+    private Move[] offeredMoves = [];
     private Move? computerPreview;
     private ulong selection;
     private bool firstTurnOfDeal;
     private bool resolvingComputerMove;
-    private bool turbo;
+    private GameSpeed speed = GameSpeed.Normal;
+    private GameSpeed computerPreviewSpeed = GameSpeed.Normal;
     private bool sound = true;
     private bool moveHelp;
-    private bool requireCompleteCapture;
     private bool showHistory;
     private bool confirmReset;
 
@@ -66,16 +66,21 @@ public sealed partial class GameTable : IDisposable
 
     private IEnumerable<Move> CardMoves => handCard is { } card ? match!.Deal.MoveCandidates.Where(move => move.Card == card) : [];
     private IEnumerable<Move> MatchingMoves => handCard is { } card ? match!.Deal.MatchingMoves(card, selection).OrderBy(move => move.Kind).ThenBy(move => move.BuildValue) : [];
+    private IEnumerable<Move> CaptureExtensions => CardMoves.Where(move => move.Kind is MoveKind.Capture && move.Selection != selection && (move.Selection & selection) == selection);
+    private IEnumerable<Move> AdditionalMoves => offeredMoves.Length > 0 ? offeredMoves
+        : selection is not 0 && handCard is { } card ? MovesAddingOneEntry(card).Where(move => move.Kind is MoveKind.Capture).Concat(CaptureExtensions).Distinct()
+        : [];
     private bool CanTrail => handCard is { } card && CanLayOut(card);
     private bool CanLayOut(Card card) => CanChoose && match!.Deal.MatchingMoves(card, 0).Any();
     private Move? SuggestedCapture => Suggest(MoveKind.Capture);
     private Move? SuggestedBuild => Suggest(MoveKind.Build);
     private string SelectionHint => handCard is null ? "Välj ett kort från handen."
         : selection == 0 && CanTrail ? $"{handCard} valt. Välj bordskort."
-        : additionalDropMoves.Length > 0 ? $"{handCard} valt. Välj ett drag eller markera fler bordskort."
+        : offeredMoves.Length > 0 ? $"{handCard} valt. Välj ett drag eller markera fler bordskort."
+        : selection == 0 && SuggestedCapture is not null ? $"{handCard} kan ta in. Markera bordskort för att ta in eller bygga."
         : MatchingMoves.Any() ? $"{handCard} valt. Välj hur du vill spela kortet."
-        : match!.Deal.RequireCompleteCapture && selection is not 0 && SuggestedCapture is { } capture && (capture.Selection & selection) == selection
-            ? $"{handCard} valt. Markera också de andra korten som kan tas tillsammans."
+        : selection is not 0 && SuggestedCapture is { } capture && (capture.Selection & selection) == selection
+            ? $"{handCard} valt. Välj en fångst som tar med alla grupper, eller markera fler bordskort."
         : CardMoves.Any() ? $"{handCard} valt. Markera kort eller byggen på bordet."
         : $"{handCard} kan inte spelas nu. Välj ett annat kort för att behålla täckningen för ditt bygge.";
 
@@ -90,10 +95,9 @@ public sealed partial class GameTable : IDisposable
 
         boardDropReference = DotNetObjectReference.Create(this);
         await Browser.RegisterBoardDropAsync(boardDropReference);
-        turbo = await Browser.GetAsync("turbo") == "true";
+        speed = await Browser.GetGameSpeedAsync();
         sound = await Browser.GetAsync("sound") is not "false";
         moveHelp = await Browser.GetAsync("move-help") is "true";
-        requireCompleteCapture = await Browser.GetAsync(BrowserPreferences.CompleteCaptureKey) is "true";
         for (var seat = 0; seat < preferences.Length; seat++)
         {
             preferences[seat] = await Browser.GetAsync($"name-{seat}") ?? "";
@@ -163,7 +167,7 @@ public sealed partial class GameTable : IDisposable
             return;
         }
 
-        var startedMatch = new InteractiveGame(playerCount, false, Random, draw.Dealer, requireCompleteCapture) { PointTarget = 16 };
+        var startedMatch = new InteractiveGame(playerCount, false, Random, draw.Dealer) { PointTarget = 16 };
         match = startedMatch;
         openingDraw = null;
         history.Clear();
@@ -211,7 +215,7 @@ public sealed partial class GameTable : IDisposable
             if (dealRender == render)
             {
                 var shuffle = sound && match!.Deal.Packet == 1 ? Browser.ShuffleAsync() : ValueTask.CompletedTask;
-                await Browser.DealAsync(activeTable, turbo);
+                await Browser.DealAsync(activeTable, speed);
                 await shuffle;
             }
         }
@@ -289,7 +293,7 @@ public sealed partial class GameTable : IDisposable
     private void ChooseCard(Card card)
     {
         moveWarning = null;
-        additionalDropMoves = [];
+        offeredMoves = [];
         handCard = handCard == card ? null : card;
     }
 
@@ -299,7 +303,7 @@ public sealed partial class GameTable : IDisposable
     private void SelectEntries(ulong entries)
     {
         moveWarning = null;
-        additionalDropMoves = [];
+        offeredMoves = [];
         selection = entries;
     }
 
@@ -331,10 +335,9 @@ public sealed partial class GameTable : IDisposable
         selection |= 1UL << index;
         var moves = deal.MatchingMoves(card, selection).Take(2).ToArray();
         var immediateBuilds = moves.Where(move => move.Kind is MoveKind.Build).Select(deal.PreviewBuild).ToArray();
-        additionalDropMoves = Enumerable.Range(0, deal.Table.Count)
-            .Select(slot => 1UL << slot)
-            .Where(slot => (selection & slot) == 0)
-            .SelectMany(slot => deal.MatchingMoves(card, selection | slot))
+        offeredMoves = MovesAddingOneEntry(card)
+            .Concat(CaptureExtensions)
+            .Distinct()
             .Where(move => move.Kind is not MoveKind.Build || immediateBuilds.Any(build => build.Value == move.BuildValue && build.Cards.SequenceEqual(deal.PreviewBuild(move).Cards)) is false)
             .OrderBy(move => move.Kind)
             .ThenBy(move => move.BuildValue)
@@ -343,7 +346,7 @@ public sealed partial class GameTable : IDisposable
         if (deal.Hand(deal.CurrentPlayer).Count == 1 && moves.All(move => move.Kind is MoveKind.Capture))
         {
             var largerMoves = CardMoves.Where(move => move.Selection != selection && (move.Selection & selection) == selection);
-            var alternatives = additionalDropMoves.Concat(largerMoves).ToArray();
+            var alternatives = offeredMoves.Concat(largerMoves).ToArray();
 
             if (alternatives.All(move => move.Kind == MoveKind.Capture))
             {
@@ -357,12 +360,22 @@ public sealed partial class GameTable : IDisposable
 
                 if (moves.Length == 0)
                 {
-                    additionalDropMoves = alternatives.Distinct().ToArray();
+                    offeredMoves = alternatives.Distinct().ToArray();
                 }
             }
         }
 
-        return moves.Length == 1 && additionalDropMoves.Length == 0 ? PlayHumanAsync(moves[0]) : Task.CompletedTask;
+        return moves.Length == 1 && offeredMoves.Length == 0 ? PlayHumanAsync(moves[0]) : Task.CompletedTask;
+    }
+
+    private IEnumerable<Move> MovesAddingOneEntry(Card card)
+    {
+        var deal = match!.Deal;
+
+        return Enumerable.Range(0, deal.Table.Count)
+            .Select(index => 1UL << index)
+            .Where(entry => (selection & entry) == 0)
+            .SelectMany(entry => deal.MatchingMoves(card, selection | entry));
     }
 
     private Task TrailAsync() => CanTrail && handCard is { } card
@@ -370,6 +383,35 @@ public sealed partial class GameTable : IDisposable
         : Task.CompletedTask;
 
     private Task TrailCardAsync(Card card) => PlayHumanAsync(new Move(card, MoveKind.Trail));
+
+    private Task PlayDoubleClickedCardAsync(Card card)
+    {
+        if (CanChoose is false)
+        {
+            return Task.CompletedTask;
+        }
+
+        var deal = match!.Deal;
+        var selectedCapture = new Move(card, MoveKind.Capture, selection);
+
+        if (selection is not 0 && deal.MatchingMoves(card, selection).Contains(selectedCapture))
+        {
+            return PlayHumanAsync(selectedCapture);
+        }
+
+        var captures = deal.MoveCandidates.Where(move => move.Card == card && move.Kind is MoveKind.Capture).ToArray();
+        var matchingCaptures = captures.Where(move => (move.Selection & selection) == selection).ToArray();
+        SelectEntries(matchingCaptures.Length > 0 ? selection : 0);
+        handCard = card;
+        offeredMoves = matchingCaptures.Length > 0 ? matchingCaptures : captures;
+
+        if (offeredMoves.Length == 1)
+        {
+            return PlayHumanAsync(offeredMoves[0]);
+        }
+
+        return CanLayOut(card) ? TrailCardAsync(card) : Task.CompletedTask;
+    }
 
     [JSInvokable]
     public Task LayOutDroppedCard(int suit, int rank, int x, int y) =>
@@ -417,7 +459,8 @@ public sealed partial class GameTable : IDisposable
 
     private string MoveLabel(Move move) => move.Kind == MoveKind.Capture ? "Ta in" : $"Bygg till {BuildDescription(move)}";
 
-    private string AddedCards(Move move) => BoardCardLabels(move.Selection & ~selection);
+    private string AdditionalMoveLabel(Move move) => selection == 0 ? $"{MoveLabel(move)} {BoardCardLabels(move.Selection)}"
+        : $"{MoveLabel(move)} inklusive {BoardCardLabels(move.Selection & ~selection)}";
 
     private string BoardCardLabels(ulong entries) => string.Join(" ", MoveRules.SelectedIndices(entries)
         .Select(index => match!.Deal.Table[index])
@@ -586,25 +629,29 @@ public sealed partial class GameTable : IDisposable
         {
             while (source.IsCancellationRequested is false && match is { Deal.Finished: false } && IsHumanTurn is false)
             {
+                var (pause, preview, transition) = speed switch
+                {
+                    GameSpeed.Slow => (650, firstTurnOfDeal ? 3200 : 2800, 400),
+                    GameSpeed.Fast => (firstTurnOfDeal ? 100 : 20, firstTurnOfDeal ? 650 : 250, 110),
+                    _ => (300, firstTurnOfDeal ? 1400 : 850, 210)
+                };
+                computerPreviewSpeed = speed;
                 StateHasChanged();
-                await Task.Delay(firstTurnOfDeal || turbo is false ? 300 : 20, source.Token);
+                await Task.Delay(pause, source.Token);
                 var move = match.Deal.ChooseMove(opponents[match.CurrentSeat], Random);
                 computerPreview = move;
                 StateHasChanged();
-                var fastPreview = turbo && firstTurnOfDeal is false;
-                var previewDuration = firstTurnOfDeal ? 1400 : fastPreview ? 250 : 850;
 
                 if (move.Kind == MoveKind.Trail)
                 {
-                    await Task.Delay(previewDuration, source.Token);
+                    await Task.Delay(preview, source.Token);
                 }
                 else
                 {
-                    var transitionDuration = fastPreview ? 110 : 210;
-                    await Task.Delay(previewDuration - transitionDuration, source.Token);
+                    await Task.Delay(preview - transition, source.Token);
                     resolvingComputerMove = true;
                     StateHasChanged();
-                    await Task.Delay(transitionDuration, source.Token);
+                    await Task.Delay(transition, source.Token);
                 }
 
                 computerPreview = null;
@@ -624,10 +671,10 @@ public sealed partial class GameTable : IDisposable
         }
     }
 
-    private async Task ToggleTurboAsync()
+    private async Task SetSpeedAsync(GameSpeed selectedSpeed)
     {
-        turbo = !turbo;
-        await Browser.SaveAsync("turbo", turbo ? "true" : "false");
+        speed = selectedSpeed;
+        await Browser.SaveGameSpeedAsync(speed);
     }
 
     private async Task ToggleSoundAsync()
@@ -646,8 +693,6 @@ public sealed partial class GameTable : IDisposable
         moveWarning = null;
         await Browser.SaveAsync("move-help", moveHelp ? "true" : "false");
     }
-
-    private Task SaveCompleteCaptureAsync() => Browser.SaveAsync(BrowserPreferences.CompleteCaptureKey, requireCompleteCapture ? "true" : "false").AsTask();
 
     private void Reset()
     {

@@ -4,7 +4,7 @@ namespace Byggkasino.Training;
 
 public sealed record TrainingResult(int Generation, StrategyParameters Parameters, Evaluation Evaluation);
 
-public sealed class GeneticOptimizer(int players, int dealsPerSeat, int seed, bool requireCompleteCapture = false)
+public sealed class GeneticOptimizer(int players, int dealsPerSeat, int seed)
 {
     private readonly Random random = new(seed);
     private readonly IPlayerStrategy opponent = new WeightedStrategy(PlayerStrategies.Tactical);
@@ -24,7 +24,7 @@ public sealed class GeneticOptimizer(int players, int dealsPerSeat, int seed, bo
 
         foreach (var candidate in candidates)
         {
-            var evaluation = await StrategyTournament.EvaluateAsync(new WeightedStrategy(candidate), opponent, players, dealsPerSeat, evaluationSeed, refresh, requireCompleteCapture);
+            var evaluation = await StrategyTournament.EvaluateAsync(new WeightedStrategy(candidate), opponent, players, dealsPerSeat, evaluationSeed, refresh);
             results.Add(new TrainingResult(generation, candidate, evaluation));
         }
 

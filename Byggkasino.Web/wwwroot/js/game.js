@@ -34,7 +34,7 @@ function playSound(sound) {
   sound.play().catch(() => {});
 }
 
-async function dealCards(table, turbo) {
+async function dealCards(table, speed) {
   refreshBoard();
   const opening = table.dataset.dealing === "opening";
   const boardCards = opening ? [...table.querySelectorAll(".board > .playing-card")] : [];
@@ -48,9 +48,12 @@ async function dealCards(table, turbo) {
   }
 
   const deck = table.querySelector(".dealer-deck").getBoundingClientRect();
-  const duration = turbo ? 220 : 320;
-  const interval = turbo ? 48 : 85;
-  const leadIn = opening ? (turbo ? 110 : 220) : 90;
+  const [duration, interval, openingLeadIn, handLeadIn] = {
+    Slow: [460, 135, 320, 140],
+    Normal: [320, 85, 220, 90],
+    Fast: [220, 48, 110, 90]
+  }[speed];
+  const leadIn = opening ? openingLeadIn : handLeadIn;
 
   const flights = cards.map((card, index) => {
     const target = card.getBoundingClientRect();

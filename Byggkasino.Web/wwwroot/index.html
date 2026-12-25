@@ -6,10 +6,15 @@
   <meta name="theme-color" content="#080d17">
   <base href="/">
   <title>Byggkasino</title>
-  <link rel="stylesheet" href="css/app.css?v=9">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <script type="importmap"></script>
+  <script src="js/update#[.{fingerprint}].js"></script>
 </head>
 <body>
+  <aside id="app-update" class="app-update" aria-label="Appuppdatering" hidden>
+    <p role="status"></p>
+    <button type="button" class="button primary">Ladda ny version</button>
+  </aside>
   <div id="app">
     <main class="loading-screen">
       <span aria-hidden="true">♠</span>
@@ -19,7 +24,7 @@
     </main>
   </div>
   <div id="blazor-error-ui" role="alert">Ett fel uppstod. <a href="">Ladda om</a></div>
-  <script src="js/game.js?v=2"></script>
-  <script src="_framework/blazor.webassembly.js"></script>
+  <script src="js/game#[.{fingerprint}].js"></script>
+  <script src="_framework/blazor.webassembly#[.{fingerprint}].js"></script>
 </body>
 </html>

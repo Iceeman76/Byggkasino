@@ -15,7 +15,7 @@ public sealed record MatchStanding(string Name, int Matches, int Wins, double Av
 
 public static class StrategyTournament
 {
-    public static async Task<IReadOnlyList<MatchStanding>> RunMatchesAsync(IReadOnlyList<(string Name, IPlayerStrategy Strategy)> participants, int matches, int seed, Func<int, IReadOnlyList<MatchStanding>, Task> report, bool requireCompleteCapture = false)
+    public static async Task<IReadOnlyList<MatchStanding>> RunMatchesAsync(IReadOnlyList<(string Name, IPlayerStrategy Strategy)> participants, int matches, int seed, Func<int, IReadOnlyList<MatchStanding>, Task> report)
     {
         var players = participants.Count;
         var wins = new int[players];
@@ -29,7 +29,7 @@ public static class StrategyTournament
         {
             var random = new Random(seeds.Next());
             random.Shuffle(seats);
-            var match = new InteractiveGame(players, false, random, requireCompleteCapture) { PointTarget = 16 };
+            var match = new InteractiveGame(players, false, random) { PointTarget = 16 };
 
             while (match.Finished is false)
             {
@@ -65,10 +65,10 @@ public static class StrategyTournament
         return standings;
     }
 
-    public static Evaluation Evaluate(IPlayerStrategy candidate, IPlayerStrategy opponent, int players, int dealsPerSeat, int seed, bool requireCompleteCapture = false) =>
-        EvaluateAsync(candidate, opponent, players, dealsPerSeat, seed, requireCompleteCapture: requireCompleteCapture).GetAwaiter().GetResult();
+    public static Evaluation Evaluate(IPlayerStrategy candidate, IPlayerStrategy opponent, int players, int dealsPerSeat, int seed) =>
+        EvaluateAsync(candidate, opponent, players, dealsPerSeat, seed).GetAwaiter().GetResult();
 
-    public static async Task<Evaluation> EvaluateAsync(IPlayerStrategy candidate, IPlayerStrategy opponent, int players, int dealsPerSeat, int seed, Func<Task>? refresh = null, bool requireCompleteCapture = false)
+    public static async Task<Evaluation> EvaluateAsync(IPlayerStrategy candidate, IPlayerStrategy opponent, int players, int dealsPerSeat, int seed, Func<Task>? refresh = null)
     {
         var wins = 0;
         var ties = 0;
@@ -82,7 +82,7 @@ public static class StrategyTournament
             for (var candidateSide = 0; candidateSide < players; candidateSide++)
             {
                 var random = new Random(dealSeed);
-                var game = new Game(players, random.Next(players), random, requireCompleteCapture);
+                var game = new Game(players, random.Next(players), random);
 
                 while (game.Finished is false)
                 {

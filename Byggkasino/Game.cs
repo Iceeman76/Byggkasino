@@ -17,7 +17,7 @@ public sealed class Game
     private int? lastCapture;
     private IReadOnlyList<Move>? moveCandidates;
 
-    public Game(int playerCount, int dealer, Random random, bool requireCompleteCapture = false)
+    public Game(int playerCount, int dealer, Random random)
     {
         if (playerCount is < 2 or > 4)
         {
@@ -26,7 +26,6 @@ public sealed class Game
 
         Dealer = dealer;
         PlayerCount = playerCount;
-        RequireCompleteCapture = requireCompleteCapture;
         CurrentPlayer = OpeningPlayer;
         deck = [.. Card.Deck];
         hands = CreatePiles(playerCount);
@@ -44,7 +43,6 @@ public sealed class Game
     {
         Dealer = source.Dealer;
         PlayerCount = source.PlayerCount;
-        RequireCompleteCapture = source.RequireCompleteCapture;
         CurrentPlayer = source.CurrentPlayer;
         Packet = source.Packet;
         CardMajorityPoints = source.CardMajorityPoints;
@@ -65,7 +63,6 @@ public sealed class Game
 
     public int Dealer { get; }
     public int PlayerCount { get; }
-    public bool RequireCompleteCapture { get; }
     public int OpeningPlayer => (Dealer + 1) % PlayerCount;
     public int CurrentPlayer { get; private set; }
     public int Packet { get; private set; }
@@ -219,7 +216,7 @@ public sealed class Game
     private static List<Card>[] CreatePiles(int count) => Enumerable.Range(0, count).Select(_ => new List<Card>()).ToArray();
     private static List<Card>[] CopyPiles(List<Card>[] piles) => piles.Select(pile => new List<Card>(pile)).ToArray();
     private static IReadOnlyList<Card>[] PileViews(List<Card>[] piles) => piles.Select(pile => (IReadOnlyList<Card>)pile.AsReadOnly()).ToArray();
-    private MoveRules Rules() => new(Table, Hand(CurrentPlayer), CurrentPlayer, false, RequireCompleteCapture);
+    private MoveRules Rules() => new(Table, Hand(CurrentPlayer), CurrentPlayer, false);
 
     private bool RecordSweep(int player, Card card)
     {

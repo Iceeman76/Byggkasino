@@ -2,12 +2,9 @@ using System.Diagnostics;
 using Byggkasino.Strategies;
 using Byggkasino.Training;
 
-var requireCompleteCapture = args.Contains("--complete-capture", StringComparer.Ordinal);
-args = args.Where(argument => argument is not "--complete-capture").ToArray();
-
 if (args.Length == 0 || args[0] is not ("compare" or "train" or "benchmark"))
 {
-    Console.WriteLine("Usage: Simulator compare|train|benchmark [players=2] [deals-per-side=24] [seed=42] [generations=12] [strategy.json] [--complete-capture]");
+    Console.WriteLine("Usage: Simulator compare|train|benchmark [players=2] [deals-per-side=24] [seed=42] [generations=12] [strategy.json]");
     return args.Length == 0 ? 0 : 1;
 }
 
@@ -18,14 +15,9 @@ var generations = args.Length > 4 ? Parse(4, 1, 10000) : 12;
 var path = args.Length > 5 ? args[5] : "evolved-strategy.json";
 var stopwatch = Stopwatch.StartNew();
 
-if (requireCompleteCapture)
-{
-    Console.WriteLine("Complete captures required.");
-}
-
 if (args[0] == "train")
 {
-    var optimizer = new GeneticOptimizer(players, deals, seed, requireCompleteCapture);
+    var optimizer = new GeneticOptimizer(players, deals, seed);
     var result = optimizer.Step();
     Print($"Generation {result.Generation}", result.Evaluation);
 
@@ -37,17 +29,17 @@ if (args[0] == "train")
 
     File.WriteAllText(path, StrategyFile.Write(result.Parameters));
     Console.WriteLine($"Saved {Path.GetFullPath(path)}");
-    Print("Validation", StrategyTournament.Evaluate(new WeightedStrategy(result.Parameters), new WeightedStrategy(PlayerStrategies.Tactical), players, deals * 2, seed ^ 0x5EED, requireCompleteCapture));
+    Print("Validation", StrategyTournament.Evaluate(new WeightedStrategy(result.Parameters), new WeightedStrategy(PlayerStrategies.Tactical), players, deals * 2, seed ^ 0x5EED));
 }
 else
 {
     var candidate = args.Length > 5 ? StrategyFile.Read(File.ReadAllText(path)) : PlayerStrategies.OptimizedFor(players);
-    Print("Optimized vs tactical", StrategyTournament.Evaluate(new WeightedStrategy(candidate), new WeightedStrategy(PlayerStrategies.Tactical), players, deals, seed, requireCompleteCapture));
+    Print("Optimized vs tactical", StrategyTournament.Evaluate(new WeightedStrategy(candidate), new WeightedStrategy(PlayerStrategies.Tactical), players, deals, seed));
 
     if (args[0] == "compare")
     {
-        Print("Optimized vs greedy", StrategyTournament.Evaluate(new WeightedStrategy(candidate), new WeightedStrategy(PlayerStrategies.Greedy), players, deals, seed, requireCompleteCapture));
-        Print("Optimized vs random", StrategyTournament.Evaluate(new WeightedStrategy(candidate), new RandomStrategy(), players, deals, seed, requireCompleteCapture));
+        Print("Optimized vs greedy", StrategyTournament.Evaluate(new WeightedStrategy(candidate), new WeightedStrategy(PlayerStrategies.Greedy), players, deals, seed));
+        Print("Optimized vs random", StrategyTournament.Evaluate(new WeightedStrategy(candidate), new RandomStrategy(), players, deals, seed));
     }
 }
 

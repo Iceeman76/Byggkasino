@@ -47,9 +47,8 @@ public sealed class WeightedStrategyTests
         Assert.That(strategy.ChooseMove(context, new Random(1)), Is.EqualTo(captureBothTwos));
     }
 
-    [TestCase(false, MoveKind.Capture, 0b1100UL)]
-    [TestCase(true, MoveKind.Trail, 0UL)]
-    public void CompleteCaptureControlsWhetherTheComputerCanLeaveAQueen(bool requireCompleteCapture, MoveKind expectedKind, ulong expectedSelection)
+    [Test]
+    public void StrategyMustCaptureEvenWhenItWouldLeaveASweep()
     {
         var queen = new Card(Suit.Clubs, 12);
         TableEntry[] table =
@@ -59,23 +58,22 @@ public sealed class WeightedStrategyTests
             TableEntry.Loose(new Card(Suit.Diamonds, 9)),
             TableEntry.Loose(new Card(Suit.Hearts, 3))
         ];
-        var rules = new MoveRules(table, [queen], 1, false, requireCompleteCapture);
+        var rules = new MoveRules(table, [queen], 1, false);
         var moves = rules.CandidateMoves().ToArray();
         var context = new StrategyContext(table, moves, [new Card(Suit.Hearts, 13)], 1, false, false) { CurrentPlayer = 1, NextPlayer = 0 };
         var strategy = PlayerStrategies.Create("Optimerad", 2, null);
-        var expected = new Move(queen, expectedKind, expectedSelection);
-        var completeCapture = new Move(queen, MoveKind.Capture, 0b1110);
+        var captureBothGroups = new Move(queen, MoveKind.Capture, 0b1110);
 
-        Assert.That(rules.MatchingMoves(queen, 0b1100).Any(), Is.EqualTo(requireCompleteCapture is false));
-        Assert.That(rules.MatchingMoves(queen, completeCapture.Selection), Does.Contain(completeCapture));
-        Assert.That(moves, Does.Contain(completeCapture));
-        Assert.That(strategy.ChooseMove(context, new Random(1)), Is.EqualTo(expected));
+        Assert.That(rules.MatchingMoves(queen, 0b1100), Is.Empty);
+        Assert.That(rules.MatchingMoves(queen, captureBothGroups.Selection), Does.Contain(captureBothGroups));
+        Assert.That(moves.Where(move => move.Kind is MoveKind.Capture), Is.EqualTo(new[] { captureBothGroups }));
+        Assert.That(strategy.ChooseMove(context, new Random(1)), Is.EqualTo(captureBothGroups));
     }
 
-    [TestCase(0, MoveKind.Build)]
-    [TestCase(1, MoveKind.Capture)]
-    [TestCase(2, MoveKind.Capture)]
-    public void StrategyAccountsForTheKnownCoverOfAnOpponentBuild(int owner, MoveKind expected)
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    public void StrategyCanChooseBetweenCapturingAndExtendingABuild(int owner)
     {
         var ten = new Card(Suit.Clubs, 10);
         var four = new Card(Suit.Hearts, 4);
@@ -89,7 +87,8 @@ public sealed class WeightedStrategyTests
         var strategy = new WeightedStrategy(PlayerStrategies.Greedy with { Build = 4, Risk = 1 });
 
         Assert.That(moves, Does.Contain(extension).And.Contain(capture));
-        Assert.That(strategy.ChooseMove(context, new Random(1)), Is.EqualTo(expected == MoveKind.Build ? extension : capture));
+        Assert.That(moves, Does.Contain(new Move(four, MoveKind.Trail)).And.Not.Contain(new Move(ten, MoveKind.Trail)));
+        Assert.That(strategy.ChooseMove(context, new Random(1)), Is.EqualTo(owner is 0 ? extension : capture));
     }
 
     [TestCase(0, 9)]
@@ -118,48 +117,6 @@ public sealed class WeightedStrategyTests
     }
 
     [Test]
-    public void SweepAvoidanceCanLeaveBothBuildsOnTheTable()
-    {
-        var jack = new Card(Suit.Clubs, 11);
-        var spare = new Card(Suit.Hearts, 4);
-        TableEntry[] table =
-        [
-            new([new(Suit.Clubs, 5), new(Suit.Spades, 6)], 11, 1, 0, 0),
-            new([new(Suit.Diamonds, 4), new(Suit.Clubs, 6)], 10, 1, 1, 1)
-        ];
-        var moves = new MoveRules(table, [jack, spare], 0, false).CandidateMoves().ToArray();
-        var context = new StrategyContext(table, moves, [new(Suit.Spades, 10), new(Suit.Clubs, 3), new(Suit.Hearts, 3)], 1, false, false) { NextPlayer = 1, NextPlayerHandSize = 1 };
-        var capture = new Move(jack, MoveKind.Capture, 1);
-        var careful = new WeightedStrategy(PlayerStrategies.Greedy with { OpponentSweep = 8 });
-
-        Assert.That(new WeightedStrategy(PlayerStrategies.Greedy).ChooseMove(context, new Random(1)), Is.EqualTo(capture));
-        Assert.That(careful.ChooseMove(context, new Random(1)), Is.EqualTo(new Move(spare, MoveKind.Trail)));
-        Assert.That(careful.ChooseMove(context with { LegalMoves = [capture] }, new Random(1)), Is.EqualTo(capture));
-
-        var blockedTable = table.Append(TableEntry.Loose(new Card(Suit.Diamonds, 3))).ToArray();
-        Assert.That(careful.ChooseMove(context with { Table = blockedTable }, new Random(1)), Is.EqualTo(capture));
-        Assert.That(careful.ChooseMove(context with { LastTurn = true }, new Random(1)), Is.EqualTo(capture));
-    }
-
-    [Test]
-    public void SpadeWeightCanMakeCapturingTwoSpadesWorthLeavingAnAceSweep()
-    {
-        var king = new Card(Suit.Clubs, 13);
-        Card[] board = [new(Suit.Diamonds, 8), new(Suit.Spades, 4), new(Suit.Diamonds, 6), new(Suit.Spades, 9)];
-        var table = board.Select(TableEntry.Loose).ToArray();
-        var moves = new MoveRules(table, [king], 1, false).CandidateMoves().ToArray();
-        Card[] unseen = [new(Suit.Hearts, 1), new(Suit.Clubs, 3), new(Suit.Hearts, 5), new(Suit.Clubs, 7)];
-        var context = new StrategyContext(table, moves, unseen, 1, false, false) { NextPlayer = 0, NextPlayerHandSize = 1 };
-        var capture = new Move(king, MoveKind.Capture, 0b1010);
-        var cautious = PlayerStrategies.OptimizedFor(2) with { OpponentSweep = 8 };
-
-        Assert.That(PlayerStrategies.Create("Direkt", 2, null).ChooseMove(context, new Random(1)), Is.EqualTo(capture));
-        Assert.That(PlayerStrategies.Create("Optimerad", 2, null).ChooseMove(context, new Random(1)), Is.EqualTo(capture));
-        Assert.That(new WeightedStrategy(cautious).ChooseMove(context, new Random(1)), Is.EqualTo(new Move(king, MoveKind.Trail)));
-        Assert.That(new WeightedStrategy(cautious with { Spade = 1 }).ChooseMove(context, new Random(1)), Is.EqualTo(capture));
-    }
-
-    [Test]
     public void SavedStrategiesWithoutTheNewWeightUseTheDefault()
     {
         const string legacy = """{"card":0.5,"spade":0.5,"special":1,"sweep":1,"build":1,"risk":1,"retain":1,"endgame":1}""";
@@ -169,21 +126,4 @@ public sealed class WeightedStrategyTests
         Assert.That(StrategyFile.Read(StrategyFile.Write(strategy with { OpponentSweep = 0 })).OpponentSweep, Is.Zero);
     }
 
-    [Test]
-    public void SweepAvoidanceConsidersAnOpponentsQueenAgainstADoubleSix()
-    {
-        var jack = new Card(Suit.Clubs, 11);
-        var spare = new Card(Suit.Hearts, 4);
-        var queen = new Card(Suit.Hearts, 12);
-        TableEntry[] table =
-        [
-            new([new(Suit.Clubs, 5), new(Suit.Diamonds, 6)], 11, 1, 0, 0),
-            new([new(Suit.Clubs, 6), new(Suit.Spades, 6)], 6, 2, 2, 2)
-        ];
-        var moves = new MoveRules(table, [jack, spare], 0, false).CandidateMoves().ToArray();
-        var context = new StrategyContext(table, moves, [queen], 1, false, false) { NextPlayer = 1, NextPlayerHandSize = 1 };
-        var strategy = new WeightedStrategy(PlayerStrategies.Greedy with { OpponentSweep = 8 });
-
-        Assert.That(strategy.ChooseMove(context, new Random(1)), Is.EqualTo(new Move(spare, MoveKind.Trail)));
-    }
 }

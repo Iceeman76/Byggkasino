@@ -5,8 +5,6 @@ namespace Byggkasino.Web.Components;
 
 internal sealed class BrowserPreferences(IJSRuntime javaScript)
 {
-    public const string CompleteCaptureKey = "complete-capture";
-
     public async ValueTask<string?> GetAsync(string key)
     {
         try
@@ -20,11 +18,21 @@ internal sealed class BrowserPreferences(IJSRuntime javaScript)
     }
 
     public ValueTask SaveAsync(string key, string value) => InvokeAsync("byggkasino.save", key, value);
+
+    public async ValueTask<GameSpeed> GetGameSpeedAsync() => (await GetAsync("game-speed")) switch
+    {
+        nameof(GameSpeed.Slow) => GameSpeed.Slow,
+        nameof(GameSpeed.Fast) => GameSpeed.Fast,
+        null when await GetAsync("turbo") is "true" => GameSpeed.Fast,
+        _ => GameSpeed.Normal
+    };
+
+    public ValueTask SaveGameSpeedAsync(GameSpeed speed) => SaveAsync("game-speed", speed.ToString());
     public ValueTask PlayAsync() => PlayAsync(false);
     public ValueTask PlayAsync(bool capture) => InvokeAsync("byggkasino.play", capture);
     public ValueTask PlaySweepAsync() => InvokeAsync("byggkasino.sweep");
     public ValueTask ShuffleAsync() => InvokeAsync("byggkasino.shuffle");
-    public ValueTask DealAsync(ElementReference table, bool turbo) => InvokeAsync("byggkasino.deal", table, turbo);
+    public ValueTask DealAsync(ElementReference table, GameSpeed speed) => InvokeAsync("byggkasino.deal", table, speed.ToString());
     public ValueTask RegisterBoardDropAsync(DotNetObjectReference<GameTable> component) => InvokeAsync("byggkasino.registerBoardDrop", component);
 
     private async ValueTask InvokeAsync(string identifier, params object?[] arguments)

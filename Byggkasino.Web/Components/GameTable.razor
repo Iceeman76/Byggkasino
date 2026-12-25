@@ -3,7 +3,7 @@
 <PageTitle>Byggkasino</PageTitle>
 
 <div class="app-shell">
-    <Masthead Turbo="turbo" Sound="sound" ToggleTurbo="ToggleTurboAsync" ToggleSound="ToggleSoundAsync" />
+    <Masthead Speed="speed" SpeedChanged="SetSpeedAsync" Sound="sound" ToggleSound="ToggleSoundAsync" />
     <main class="game-layout">
         <section class="play-area" aria-label="Spelbord">
             <div class="page-heading">
@@ -101,7 +101,7 @@
                                 <h3>På bordet</h3>
                                 <div class="card-row board @(resolvingComputerMove ? "resolving-computer-move" : "")"
                                      data-computer-move="@computerPreview?.Kind.ToString().ToLowerInvariant()"
-                                     data-fast-preview="@((turbo && firstTurnOfDeal is false).ToString().ToLowerInvariant())">
+                                     data-computer-speed="@computerPreviewSpeed">
                                     @{
                                         var table = match.Deal.Table;
                                         var indices = table.Select((entry, index) => (entry, index)).ToDictionary(item => item.entry, item => item.index);
@@ -167,7 +167,7 @@
                                         {
                                             if (CanChoose)
                                             {
-                                                <PlayingCard @key="card" Value="card" InHand="true" Selected="@(handCard == card)" CanLayOut="CanLayOut(card)" OnSelect="() => ChooseCard(card)" OnDoubleClick="() => TrailCardAsync(card)" OnDragStart="() => StartDrag(card)" />
+                                                <PlayingCard @key="card" Value="card" InHand="true" Selected="@(handCard == card)" CanLayOut="CanLayOut(card)" OnSelect="() => ChooseCard(card)" OnDoubleClick="() => PlayDoubleClickedCardAsync(card)" OnDragStart="() => StartDrag(card)" />
                                             }
                                             else
                                             {
@@ -230,9 +230,9 @@
                             {
                                 <button class="button @(move.Kind == MoveKind.Capture ? "primary" : "secondary")" @onclick="() => PlayHumanAsync(move)">@MoveLabel(move)</button>
                             }
-                            @foreach (var move in additionalDropMoves)
+                            @foreach (var move in AdditionalMoves)
                             {
-                                <button class="button @(move.Kind == MoveKind.Capture ? "primary" : "secondary")" @onclick="() => PlayHumanAsync(move)">@MoveLabel(move) inklusive @AddedCards(move)</button>
+                                <button class="button @(move.Kind == MoveKind.Capture ? "primary" : "secondary")" @onclick="() => PlayHumanAsync(move)">@AdditionalMoveLabel(move)</button>
                             }
                             @if (selection is not 0)
                             {
@@ -353,7 +353,6 @@
                     <select id="human-count" value="@HumanCount" @onchange="ChangeHumanCount">
                         <option value="0">0</option><option value="1">1</option>
                     </select>
-                    <label class="move-help spaced" for="complete-capture"><input id="complete-capture" type="checkbox" @bind="requireCompleteCapture" @bind:after="SaveCompleteCaptureAsync" />Ta alla möjliga grupper vid fångst</label>
                     <div class="opponent-settings">
                         @for (var index = 0; index < playerCount; index++)
                         {
