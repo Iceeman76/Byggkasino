@@ -4,6 +4,8 @@ namespace Byggkasino.Strategies;
 
 public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStrategy
 {
+    private const int CaptureValueMask = (1 << 17) - 1;
+
     public Move ChooseMove(StrategyContext context, Random random)
     {
         var tableWeights = context.Table.Select(entry => entry.Cards.Sum(Weight)).ToArray();
@@ -62,11 +64,11 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
 
             var cardWeight = Weight(move.Card);
             var all = BitOperations.PopCount(move.Selection) == context.Table.Count;
-            var buildCaptureValues = move.Kind == MoveKind.Build ? TableEntry.BuildCaptureValues(move.BuildValue, totalBuildValue) : 0;
             var buildThreat = 0.0;
 
             if (move.Kind == MoveKind.Build)
             {
+                var buildCaptureValues = CapturingValuesForBuild(context.Table, move, totalBuildValue);
                 buildThreat = (knownOpponentValues & buildCaptureValues) is not 0
                     ? 1
                     : covers?.Chance(buildCaptureValues, nextPlayerOnly: false) ??
@@ -114,6 +116,28 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
     }
 
     private double Weight(Card card) => parameters.Card + (card.Suit == Suit.Spades ? parameters.Spade : 0) + card.Points * parameters.Special;
+
+    private static int CapturingValuesForBuild(IReadOnlyList<TableEntry> table, Move move, int totalBuildValue)
+    {
+        var values = TableEntry.BuildCaptureValues(move.BuildValue, totalBuildValue);
+
+        if (totalBuildValue != move.BuildValue)
+        {
+            return values;
+        }
+
+        for (var index = 0; index < table.Count; index++)
+        {
+            var entry = table[index];
+
+            if ((move.Selection & (1UL << index)) == 0 && entry.Parts <= 1)
+            {
+                values |= (values << entry.Value) & CaptureValueMask;
+            }
+        }
+
+        return values;
+    }
 
     private static int[] UnseenValues(StrategyContext context)
     {
@@ -336,7 +360,7 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
         {
             if (entry.IsBuild is false)
             {
-                reachable |= (reachable << entry.Value) & 0x1FFFF;
+                reachable |= (reachable << entry.Value) & CaptureValueMask;
             }
         }
 

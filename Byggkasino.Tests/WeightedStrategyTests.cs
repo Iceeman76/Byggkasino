@@ -7,6 +7,23 @@ namespace Byggkasino.Tests;
 public sealed class WeightedStrategyTests
 {
     [Test]
+    public void GrandmasterIncludesTheLooseSevenWhenBothBuildsCanBeTakenByAnAce()
+    {
+        var ace = new Card(Suit.Hearts, 1);
+        var cover = new Card(Suit.Clubs, 7);
+        TableEntry[] table = [TableEntry.Loose(new Card(Suit.Spades, 6)), TableEntry.Loose(new Card(Suit.Hearts, 7))];
+        var moves = new MoveRules(table, [ace, cover], 0, false).CandidateMoves().ToArray();
+        Card[] unseen = [new(Suit.Clubs, 1), .. Card.Deck.Where(card => card.Rank is >= 2 and <= 5).Take(13)];
+        var context = new StrategyContext(table, moves, unseen, 2, false, false) { CurrentPlayer = 0, NextPlayer = 1, NextPlayerHandSize = 2 };
+        var strategy = PlayerStrategies.Create(PlayerStrategies.Grandmaster, 2, null);
+        var singleBuild = new Move(ace, MoveKind.Build, 0b01, 7);
+        var doubleBuild = new Move(ace, MoveKind.Build, 0b11, 7);
+
+        Assert.That(moves, Does.Contain(singleBuild).And.Contain(doubleBuild));
+        Assert.That(strategy.ChooseMove(context, new Random(0)), Is.EqualTo(doubleBuild));
+    }
+
+    [Test]
     public void CardCountingLooksForSweepsOnlyInTheNextPlayersPossibleHand()
     {
         var seven = new Move(new Card(Suit.Spades, 7), MoveKind.Trail);
