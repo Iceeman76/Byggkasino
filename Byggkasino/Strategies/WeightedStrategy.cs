@@ -241,7 +241,9 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
 
         return MatchChance(context.UnseenCards.Count, matches, nextHandSize);
 
-        static int PossibleValues(TableEntry entry) => entry.Parts == 1 ? allCaptureValues & (-1 << entry.Value) : entry.CaptureValues;
+        static int PossibleValues(TableEntry entry) => entry.TotalValue <= 16
+            ? entry.CaptureValues | (allCaptureValues & (-1 << entry.TotalValue))
+            : entry.CaptureValues;
     }
 
     private static double[] LooseGroupWeights(IReadOnlyList<TableEntry> table, double[] tableWeights)

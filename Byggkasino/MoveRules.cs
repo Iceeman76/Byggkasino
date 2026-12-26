@@ -4,8 +4,9 @@ namespace Byggkasino;
 
 public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Card> hand, int player, bool partners)
 {
-    private readonly Dictionary<(int Value, bool IncludeSimpleBuilds), IReadOnlyList<ulong>> groupsByValue = [];
-    private readonly Dictionary<(int Value, bool IncludeSimpleBuilds), IReadOnlyList<ulong>> combinationsByValue = [];
+    private readonly Dictionary<(int Value, bool IncludeBuilds), IReadOnlyList<ulong>> groupsByValue = [];
+    private readonly Dictionary<(int Value, bool IncludeBuilds), IReadOnlyList<ulong>> combinationsByValue = [];
+
     private bool CanCaptureWith(Card card) => CompleteCapture(card.HandValue, 0) is not 0;
 
     public IEnumerable<Move> MatchingMoves(Card card, ulong selection)
@@ -60,7 +61,7 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
             return CanPartition(free, value);
         }
 
-        return incomplete.All(entry => entry.Parts is 1) && CanPartition([.. free, .. incomplete.Select(entry => entry.Value)], value);
+        return CanPartition([.. free, .. incomplete.Select(entry => entry.TotalValue)], value);
     }
 
     private static bool CanRaise(TableEntry build, int[] free, int playedValue, int target)
@@ -272,10 +273,10 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
 
     private IEnumerable<ulong> CaptureSelections(int value)
     {
-        var (matchingBuilds, includeSimpleBuilds) = CaptureOptions(value);
-        var groups = Groups(value, includeSimpleBuilds);
+        var (matchingBuilds, includeBuilds) = CaptureOptions(value);
+        var groups = Groups(value, includeBuilds);
 
-        return GroupCombinations(value, includeSimpleBuilds)
+        return GroupCombinations(value, includeBuilds)
             .Where(combination => groups.All(group => (combination & group) is not 0))
             .Select(combination => combination | matchingBuilds);
     }
@@ -287,10 +288,10 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
             return selection;
         }
 
-        var (matchingBuilds, includeSimpleBuilds) = CaptureOptions(value);
+        var (matchingBuilds, includeBuilds) = CaptureOptions(value);
         selection |= matchingBuilds;
 
-        foreach (var group in Groups(value, includeSimpleBuilds))
+        foreach (var group in Groups(value, includeBuilds))
         {
             if ((selection & group) is 0)
             {
@@ -301,10 +302,10 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
         return selection;
     }
 
-    private (ulong MatchingBuilds, bool IncludeSimpleBuilds) CaptureOptions(int value)
+    private (ulong MatchingBuilds, bool IncludeBuilds) CaptureOptions(int value)
     {
         ulong matchingBuilds = 0;
-        var includeSimpleBuilds = false;
+        var includeBuilds = false;
 
         for (var index = 0; index < table.Count; index++)
         {
@@ -314,13 +315,13 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
             {
                 matchingBuilds |= 1UL << index;
             }
-            else if (entry.Parts is 1 && entry.Value < value)
+            else if (entry.IsBuild && entry.TotalValue < value)
             {
-                includeSimpleBuilds = true;
+                includeBuilds = true;
             }
         }
 
-        return (matchingBuilds, includeSimpleBuilds);
+        return (matchingBuilds, includeBuilds);
     }
 
     private HashSet<ulong> BuildSelections(Card card, int value)
@@ -422,16 +423,16 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
         return result;
     }
 
-    private IReadOnlyList<ulong> GroupCombinations(int value, bool includeSimpleBuilds = false)
+    private IReadOnlyList<ulong> GroupCombinations(int value, bool includeBuilds = false)
     {
-        var key = (value, includeSimpleBuilds);
+        var key = (value, includeBuilds);
 
         if (combinationsByValue.TryGetValue(key, out var cached))
         {
             return cached;
         }
 
-        var groups = Groups(value, includeSimpleBuilds);
+        var groups = Groups(value, includeBuilds);
         List<ulong> combinations = [0];
         HashSet<ulong> seen = [0];
 
@@ -453,9 +454,9 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
         return combinations;
     }
 
-    private IReadOnlyList<ulong> Groups(int value, bool includeSimpleBuilds = false)
+    private IReadOnlyList<ulong> Groups(int value, bool includeBuilds = false)
     {
-        var key = (value, includeSimpleBuilds);
+        var key = (value, includeBuilds);
 
         if (groupsByValue.TryGetValue(key, out var cached))
         {
@@ -480,9 +481,9 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
             {
                 var entry = table[index];
 
-                if (entry.Value <= remaining && (entry.IsBuild is false || (includeSimpleBuilds && entry.Parts is 1 && entry.Value < value)))
+                if (entry.TotalValue <= remaining && (entry.IsBuild is false || (includeBuilds && entry.TotalValue < value)))
                 {
-                    Search(index + 1, remaining - entry.Value, selection | (1UL << index));
+                    Search(index + 1, remaining - entry.TotalValue, selection | (1UL << index));
                 }
             }
         }
