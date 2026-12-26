@@ -57,22 +57,21 @@ public sealed class MoveRulesTests
     }
 
     [Test]
-    public void StoranCapturesAQueenAndDoubleTwoAsOneGroup()
+    public void CompoundBuildsCannotBeCombinedWithLooseCardsInOneCaptureGroup()
     {
         var storan = new Card(Suit.Diamonds, 10);
         var doubleTwo = new TableEntry([new(Suit.Clubs, 2), new(Suit.Hearts, 2)], 2, 2, 1, 1);
-        TableEntry[] table = [Loose(12), doubleTwo, Loose(10)];
-        var rules = new MoveRules(table, [storan], 0, false);
-        var capture = new Move(storan, MoveKind.Capture, 0b011);
+        var storanRules = new MoveRules([Loose(12), doubleTwo], [storan], 0, false);
 
-        Assert.That(rules.MatchingMoves(storan, capture.Selection), Is.EqualTo(new[] { capture }));
-        Assert.That(rules.CandidateMoves(), Is.EqualTo(new[] { capture }));
-        Assert.That(rules.MatchingMoves(storan, 0b110), Is.Empty);
+        Assert.That(storanRules.MatchingMoves(storan, 0b11), Is.Empty);
+        Assert.That(storanRules.CandidateMoves(), Is.EqualTo(new[] { new Move(storan, MoveKind.Trail) }));
 
         var ace = new Card(Suit.Spades, 1);
-        var aceRules = new MoveRules(table, [ace], 0, false);
-        Assert.That(aceRules.MatchingMoves(ace, 0b011), Is.Empty);
-        Assert.That(aceRules.MatchingMoves(ace, 0b110), Is.EqualTo(new[] { new Move(ace, MoveKind.Capture, 0b110) }));
+        var doubleSix = new TableEntry([new(Suit.Clubs, 6), new(Suit.Diamonds, 6)], 6, 2, 1, 1);
+        var aceRules = new MoveRules([doubleSix, Loose(2)], [ace], 0, false);
+
+        Assert.That(aceRules.MatchingMoves(ace, 0b11), Is.Empty);
+        Assert.That(aceRules.CandidateMoves(), Is.EqualTo(new[] { new Move(ace, MoveKind.Trail) }));
     }
 
     [Test]

@@ -253,8 +253,8 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
 
         return covers?.Chance(sweepValues, nextPlayerOnly: true) ?? MatchChance(context.UnseenCards.Count, matches, nextHandSize);
 
-        static int PossibleValues(TableEntry entry) => entry.TotalValue <= 16
-            ? entry.CaptureValues | (allCaptureValues & (-1 << entry.TotalValue))
+        static int PossibleValues(TableEntry entry) => entry.Parts is 1
+            ? allCaptureValues & (-1 << entry.Value)
             : entry.CaptureValues;
     }
 
