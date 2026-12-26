@@ -107,11 +107,11 @@
                 <h2 id="strategy-parameters-heading">Strategiparametrar</h2>
                 @if (trainingBaseline is { } baseline)
                 {
-                    <p>Träningen startade från Optimerad för @baseline.Players spelare.</p>
+                    <p>Träningen startade från @PlayerStrategies.Grandmaster för @baseline.Players spelare.</p>
                 }
                 else
                 {
-                    <p>@(custom is null ? "Visar den medföljande optimerade strategin för valt spelarantal." : "Visar din anpassade strategi.")</p>
+                    <p>@(custom is null ? $"Visar {PlayerStrategies.Grandmaster} för valt spelarantal." : "Visar din anpassade strategi.")</p>
                 }
                 <table class="parameter-list" aria-labelledby="strategy-parameters-heading">
                     @{
@@ -173,10 +173,9 @@
         ("endgame-weight", "Slutspel", null),
         ("opponent-sweep", "Undvik motståndarens tabbe", "opponent-sweep-help")
     ];
-    private static readonly string[] BuiltInStrategies = ["Optimerad", "Taktisk", "Direkt", "Slump"];
     private static readonly System.Globalization.NumberFormatInfo SwedishNumbers = new() { NumberDecimalSeparator = ",", PercentDecimalSeparator = "," };
     private readonly List<(string Label, Evaluation Result)> rows = [];
-    private readonly HashSet<string> simulationSelection = ["Optimerad", "Taktisk"];
+    private readonly HashSet<string> simulationSelection = [PlayerStrategies.Grandmaster, PlayerStrategies.Master];
     private IReadOnlyList<MatchStanding> simulationStandings = [];
     private StrategyParameters? custom;
     private TrainingBaseline? trainingBaseline;
@@ -199,7 +198,7 @@
 
     private sealed record TrainingBaseline(int Players, StrategyParameters Parameters);
 
-    private IEnumerable<string> SimulationStrategies => custom is null ? BuiltInStrategies : BuiltInStrategies.Append(PlayerStrategies.Trained);
+    private IEnumerable<string> SimulationStrategies => custom is null ? PlayerStrategies.BuiltInNames : PlayerStrategies.BuiltInNames.Append(PlayerStrategies.Trained);
     private bool SimulationValid => simulationSelection.Count is >= 2 and <= 4 && simulationMatches is >= 1 and <= 100_000 && (simulationSeed is null or >= 0);
     private StrategyParameters ActiveParameters => custom ?? PlayerStrategies.OptimizedFor(players);
     private StrategyParameters NamedParameters => ActiveParameters with { Name = string.IsNullOrWhiteSpace(strategyName) ? null : strategyName.Trim() };
@@ -239,26 +238,25 @@
         StateHasChanged();
     }
 
-    private Task CompareAsync() => RunAsync(3, async () =>
+    private Task CompareAsync() => RunAsync(2, async () =>
     {
         var selected = custom ?? PlayerStrategies.OptimizedFor(players);
-        (string Label, IPlayerStrategy Opponent)[] comparisons =
+        (string Name, IPlayerStrategy Opponent)[] comparisons =
         [
-            ("Mot taktisk", new WeightedStrategy(PlayerStrategies.Tactical)),
-            ("Mot direkt", new WeightedStrategy(PlayerStrategies.Greedy)),
-            ("Mot slump", new RandomStrategy())
+            (PlayerStrategies.Master, new WeightedStrategy(PlayerStrategies.Tactical)),
+            (PlayerStrategies.Beginner, new WeightedStrategy(PlayerStrategies.Greedy))
         ];
 
-        foreach (var (label, opponent) in comparisons)
+        foreach (var (name, opponent) in comparisons)
         {
             if (stopRequested)
             {
                 return;
             }
 
-            status = $"Spelar {label.ToLowerInvariant()}…";
+            status = $"Spelar mot {name}…";
             await RefreshAsync();
-            rows.Add((label, await StrategyTournament.EvaluateAsync(new WeightedStrategy(selected), opponent, players, deals, runSeed, RefreshAsync)));
+            rows.Add(($"Mot {name}", await StrategyTournament.EvaluateAsync(new WeightedStrategy(selected), opponent, players, deals, runSeed, RefreshAsync)));
             workCompleted++;
         }
     });

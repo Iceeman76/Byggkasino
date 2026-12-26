@@ -10,4 +10,5 @@ public sealed record StrategyContext(IReadOnlyList<TableEntry> Table, IReadOnlyL
     public int? CurrentPlayer { get; init; }
     public int? NextPlayer { get; init; }
     public int? NextPlayerHandSize { get; init; }
+    public IReadOnlyList<int> KnownCoverValues { get; init; } = [];
 }

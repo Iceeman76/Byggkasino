@@ -10,9 +10,9 @@ You need the .NET 11 SDK.
 dotnet run --project Byggkasino.Web
 ```
 
-Open the game table and choose the number of players, whether you want to play yourself, and a strategy for each computer player. Choose **Långsam**, **Normal**, or **Snabb** to set the pace of dealing and computer moves. The browser remembers your choice. [Local game table](http://localhost:5177)
+Open the game table and choose the number of players and whether you want to play yourself. Choose **Stormästare**, **Mästare**, or **Nybörjare** for each computer player. Choose **Långsam**, **Normal**, or **Snabb** to set the pace of dealing and computer moves. The browser remembers your choice. [Local game table](http://localhost:5177)
 
-The interface is in Swedish. Select a hand card and the table cards or builds you want to use, or drag the hand card onto the table. Double-click a hand card to capture with it or choose between its possible captures. When that card has no legal capture, double-click or use the empty slot to lay it out. **Ångra drag** undoes your latest move and any computer responses before the next deal starts.
+The interface is in Swedish. Select a hand card and the table cards or builds you want to use, or drag the hand card onto the table. Double-click a hand card to capture with it or choose between its possible captures. When that card has no legal capture, double-click or use the empty slot to lay it out. Select **?** beside **Handen** to see a suggested move from **Stormästare**. **Ångra drag** undoes your latest move and any computer responses before the next deal starts.
 
 ## Rules
 
@@ -79,7 +79,7 @@ Open **Strategilabb** to run a tournament between two to four selected strategie
 
 The strategy lab also compares and trains strategies on individual deals. The optimizer varies nine weights and validates the result on a separate set of deals. You can adjust how strongly the computer avoids leaving a sweep, import or export strategy JSON, and save a strategy for use at the game table.
 
-The computer uses visible cards and its own hand to estimate capture and sweep risks. Its search limits the candidate moves on unusually large tables. The rules engine checks manual moves against the full table.
+Every strategy uses visible cards, its own hand, and cover values opponents have revealed by building to estimate capture and sweep risks. It remembers those cover values after a build leaves the table and accounts for them when estimating which unseen cards can be in the next player's hand or still in the deck. The computer limits its candidate search on unusually large tables. The rules engine checks manual moves against the full table.
 
 | Project | Contents |
 | --- | --- |

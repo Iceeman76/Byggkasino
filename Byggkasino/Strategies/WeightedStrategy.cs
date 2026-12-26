@@ -9,9 +9,10 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
         var tableWeights = context.Table.Select(entry => entry.Cards.Sum(Weight)).ToArray();
         var lastCaptureBonus = context.LastTurn && context.SideHadLastCapture is false ? tableWeights.Sum() * parameters.Endgame : 0;
         var unknown = UnseenValues(context);
-        var threat = OpponentMatchChance(context, unknown);
+        var covers = CoverKnowledge.Create(context, unknown);
+        var threat = OpponentMatchChance(context, unknown, covers);
         var knownOpponentValues = 0;
-        var knownNextPlayerValues = 0;
+        var knownNextPlayerValues = covers?.NextPlayerValues ?? 0;
 
         if (context.CurrentPlayer is int currentPlayer)
         {
@@ -68,7 +69,8 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
             {
                 buildThreat = (knownOpponentValues & buildCaptureValues) is not 0
                     ? 1
-                    : MatchChance(context.UnseenCards.Count, MatchingCards(unknown, buildCaptureValues), context.OpponentHandSize);
+                    : covers?.Chance(buildCaptureValues, nextPlayerOnly: false) ??
+                      MatchChance(context.UnseenCards.Count, MatchingCards(unknown, buildCaptureValues), context.OpponentHandSize);
             }
 
             var retention = parameters.Retain * (cardWeight + Math.Max(0, move.Card.HandValue - 9) * 0.06);
@@ -89,7 +91,7 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
 
                 if (sweepRisks.TryGetValue(outcome, out var risk) is false)
                 {
-                    risk = OpponentSweepRisk(context, move, addedValue, unknown, nextHandSize);
+                    risk = OpponentSweepRisk(context, move, addedValue, unknown, nextHandSize, covers);
                     sweepRisks.Add(outcome, risk);
                 }
 
@@ -125,12 +127,13 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
         return values;
     }
 
-    private static double[] OpponentMatchChance(StrategyContext context, int[] unknown)
+    private static double[] OpponentMatchChance(StrategyContext context, int[] unknown, CoverKnowledge? covers)
     {
         var result = new double[17];
         for (var value = 2; value < result.Length; value++)
         {
-            result[value] = MatchChance(context.UnseenCards.Count, unknown[value], context.OpponentHandSize);
+            result[value] = covers?.Chance(1 << value, nextPlayerOnly: false) ??
+                            MatchChance(context.UnseenCards.Count, unknown[value], context.OpponentHandSize);
         }
 
         return result;
@@ -165,10 +168,17 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
     {
         var nextHandSize = context.NextPlayerHandSize ?? context.OpponentHandSize;
 
-        return context.LastTurn || nextHandSize == 0 ? 0 : OpponentSweepRisk(context, move, addedValue, UnseenValues(context), nextHandSize);
+        if (context.LastTurn || nextHandSize == 0)
+        {
+            return 0;
+        }
+
+        var unknown = UnseenValues(context);
+
+        return OpponentSweepRisk(context, move, addedValue, unknown, nextHandSize, CoverKnowledge.Create(context, unknown));
     }
 
-    private static double OpponentSweepRisk(StrategyContext context, Move move, int addedValue, int[] unknown, int nextHandSize)
+    private static double OpponentSweepRisk(StrategyContext context, Move move, int addedValue, int[] unknown, int nextHandSize, CoverKnowledge? covers)
     {
         const int allCaptureValues = 0x1FFFC;
         var possibleValues = allCaptureValues;
@@ -222,6 +232,7 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
         }
 
         var matches = 0;
+        var sweepValues = 0;
         while (possibleValues is not 0)
         {
             var value = BitOperations.TrailingZeroCount((uint)possibleValues);
@@ -236,14 +247,62 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
                 }
 
                 matches += unknown[value];
+                sweepValues |= 1 << value;
             }
         }
 
-        return MatchChance(context.UnseenCards.Count, matches, nextHandSize);
+        return covers?.Chance(sweepValues, nextPlayerOnly: true) ?? MatchChance(context.UnseenCards.Count, matches, nextHandSize);
 
         static int PossibleValues(TableEntry entry) => entry.TotalValue <= 16
             ? entry.CaptureValues | (allCaptureValues & (-1 << entry.TotalValue))
             : entry.CaptureValues;
+    }
+
+    private sealed record CoverKnowledge(int[] Unknown, int UnassignedCount, int OpponentSlots, int NextPlayerSlots, int OpponentValues, int NextPlayerValues)
+    {
+        public static CoverKnowledge? Create(StrategyContext context, int[] unknown)
+        {
+            if (context.CurrentPlayer is not int current || context.NextPlayer is not int next || context.KnownCoverValues.Count == 0)
+            {
+                return null;
+            }
+
+            var unassigned = (int[])unknown.Clone();
+            var unassignedCount = context.UnseenCards.Count;
+            var opponentSlots = context.OpponentHandSize;
+            var nextValues = context.KnownCoverValues[next];
+            var nextSlots = (context.NextPlayerHandSize ?? opponentSlots) - BitOperations.PopCount((uint)nextValues);
+            var opponentValues = 0;
+
+            for (var player = 0; player < context.KnownCoverValues.Count; player++)
+            {
+                if (player == current)
+                {
+                    continue;
+                }
+
+                var required = context.KnownCoverValues[player];
+                opponentValues |= required;
+
+                while (required is not 0)
+                {
+                    unassigned[BitOperations.TrailingZeroCount((uint)required)]--;
+                    unassignedCount--;
+                    opponentSlots--;
+                    required &= required - 1;
+                }
+            }
+
+            return new CoverKnowledge(unassigned, unassignedCount, opponentSlots, nextSlots, opponentValues, nextValues);
+        }
+
+        public double Chance(int values, bool nextPlayerOnly)
+        {
+            var known = nextPlayerOnly ? NextPlayerValues : OpponentValues;
+            var slots = nextPlayerOnly ? NextPlayerSlots : OpponentSlots;
+
+            return (known & values) is not 0 ? 1 : MatchChance(UnassignedCount, MatchingCards(Unknown, values), slots);
+        }
     }
 
     private static double[] LooseGroupWeights(IReadOnlyList<TableEntry> table, double[] tableWeights)

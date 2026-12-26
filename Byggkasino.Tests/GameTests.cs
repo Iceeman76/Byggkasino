@@ -59,7 +59,7 @@ public sealed class GameTests
     [TestCase(4)]
     public void EveryCardIsAccountedForWhenAGameFinishes(int players)
     {
-        var strategy = new RandomStrategy();
+        var strategy = new RandomTestMoves();
 
         for (var seed = 0; seed < 100; seed++)
         {
@@ -125,7 +125,7 @@ public sealed class GameTests
     {
         var random = new Random(118);
         var match = new InteractiveGame(2, false, random) { PointTarget = 100 };
-        var strategy = new RandomStrategy();
+        var strategy = new RandomTestMoves();
 
         for (var bonus = 1; bonus <= 3; bonus++)
         {
@@ -167,7 +167,7 @@ public sealed class GameTests
     {
         var random = new Random(715);
         var match = new InteractiveGame(3, false, random) { PointTarget = 16 };
-        var strategy = new RandomStrategy();
+        var strategy = new RandomTestMoves();
 
         while (match.Finished is false && match.DealNumber < 20)
         {
@@ -194,7 +194,7 @@ public sealed class GameTests
     {
         var random = new Random(8);
         var match = new InteractiveGame(2, true, random);
-        var strategy = new RandomStrategy();
+        var strategy = new RandomTestMoves();
 
         for (var turn = 0; turn < 7; turn++)
         {
@@ -287,8 +287,46 @@ public sealed class GameTests
                 Assert.That(game.MoveCandidates, Is.EquivalentTo(manual));
             }
 
-            game.Play(game.ChooseMove(new RandomStrategy(), random));
+            game.Play(game.ChooseMove(new RandomTestMoves(), random));
         }
+    }
+
+    [Test]
+    public void ARevealedCoverIsRememberedUntilTheOwnerPlaysIt()
+    {
+        var five = new Card(Suit.Hearts, 5);
+        var cover = new Card(Suit.Diamonds, 11);
+        var otherJack = new Card(Suit.Clubs, 11);
+        var four = new Card(Suit.Clubs, 4);
+        Card[] opening =
+        [
+            five, cover, otherJack, new(Suit.Clubs, 7), new(Suit.Spades, 2), new(Suit.Hearts, 8),
+            new(Suit.Clubs, 6), new(Suit.Diamonds, 12), new(Suit.Diamonds, 5), new(Suit.Diamonds, 3),
+            new(Suit.Hearts, 7), new(Suit.Clubs, 9), new(Suit.Diamonds, 8), four,
+            new(Suit.Hearts, 13), new(Suit.Spades, 9)
+        ];
+        var game = new Game(3, 2, new OpeningDeckRandom(opening));
+        var random = new Random(0);
+        game.Play(new Move(five, MoveKind.Build, 1, 11));
+        game.Play(game.MoveCandidates.Single(move => move.Card == otherJack && move.Kind is MoveKind.Capture));
+        Assert.That(game.Table.Any(entry => entry.IsBuild), Is.False);
+
+        var trail = game.ChooseMove(new InspectingStrategy(context =>
+        {
+            Assert.That(context.KnownCoverValues[0], Is.EqualTo(1 << 11));
+            Assert.That(context.UnseenCards, Does.Contain(cover));
+
+            return new Move(four, MoveKind.Trail);
+        }), random);
+        game.Play(trail);
+        game.Play(new Move(cover, MoveKind.Trail));
+        game.ChooseMove(new InspectingStrategy(context =>
+        {
+            Assert.That(context.KnownCoverValues[0], Is.Zero);
+            Assert.That(context.UnseenCards, Does.Not.Contain(cover));
+
+            return context.LegalMoves[0];
+        }), random);
     }
 
     [Test]
@@ -306,7 +344,7 @@ public sealed class GameTests
     public async Task FourStrategiesSimulateIndividualMatchesToSixteen()
     {
         var participants = Enumerable.Range(1, 4)
-            .Select(player => ($"Strategi {player}", (IPlayerStrategy)new RandomStrategy())).ToArray();
+            .Select(player => ($"Strategi {player}", (IPlayerStrategy)new RandomTestMoves())).ToArray();
         var reportedMatches = 0;
         var first = await StrategyTournament.RunMatchesAsync(participants, 1, 615, (count, _) =>
         {
@@ -320,6 +358,16 @@ public sealed class GameTests
         Assert.That(first, Is.EqualTo(repeated));
         Assert.That(first.Select(standing => standing.Wins), Is.EqualTo([1, 0, 0, 0]));
         Assert.That(first[0].AveragePoints, Is.GreaterThanOrEqualTo(16));
+    }
+
+    private sealed class InspectingStrategy(Func<StrategyContext, Move> choose) : IPlayerStrategy
+    {
+        public Move ChooseMove(StrategyContext context, Random random) => choose(context);
+    }
+
+    private sealed class RandomTestMoves : IPlayerStrategy
+    {
+        public Move ChooseMove(StrategyContext context, Random random) => context.LegalMoves[random.Next(context.LegalMoves.Count)];
     }
 }
 

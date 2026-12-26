@@ -6,6 +6,26 @@ namespace Byggkasino.Tests;
 
 public sealed class WeightedStrategyTests
 {
+    [Test]
+    public void CardCountingLooksForSweepsOnlyInTheNextPlayersPossibleHand()
+    {
+        var seven = new Move(new Card(Suit.Spades, 7), MoveKind.Trail);
+        var eight = new Move(new Card(Suit.Spades, 8), MoveKind.Trail);
+        Card[] unseen = [new(Suit.Clubs, 7), new(Suit.Diamonds, 7), new(Suit.Hearts, 8), new(Suit.Clubs, 3)];
+        var context = new StrategyContext([], [seven, eight], unseen, 3, false, false)
+        {
+            CurrentPlayer = 0,
+            NextPlayer = 1,
+            NextPlayerHandSize = 1,
+            KnownCoverValues = [0, 0, 1 << 7, 1 << 7]
+        };
+        var parameters = PlayerStrategies.OptimizedFor(4) with { Risk = 0, Retain = 0, OpponentSweep = 8 };
+
+        var strategy = new WeightedStrategy(parameters);
+        Assert.That(strategy.ChooseMove(context with { KnownCoverValues = [] }, new Random(0)), Is.EqualTo(eight));
+        Assert.That(strategy.ChooseMove(context, new Random(0)), Is.EqualTo(seven));
+    }
+
     [TestCase(Suit.Spades, 1, 6, 8)]
     [TestCase(Suit.Spades, 2, 7, 8)]
     [TestCase(Suit.Diamonds, 10, 7, 9)]
@@ -40,7 +60,7 @@ public sealed class WeightedStrategyTests
         TableEntry[] table = [TableEntry.Loose(new Card(Suit.Clubs, 2)), TableEntry.Loose(new Card(Suit.Clubs, 7)), TableEntry.Loose(new Card(Suit.Spades, 2))];
         var moves = new MoveRules(table, [two], 1, false).CandidateMoves().ToArray();
         var context = new StrategyContext(table, moves, [], 0, true, sideHadLastCapture);
-        var strategy = PlayerStrategies.Create("Optimerad", 2, null);
+        var strategy = PlayerStrategies.Create("Stormästare", 2, null);
         var captureBothTwos = new Move(two, MoveKind.Capture, 0b101);
 
         Assert.That(moves, Does.Contain(captureBothTwos));
@@ -61,7 +81,7 @@ public sealed class WeightedStrategyTests
         var rules = new MoveRules(table, [queen], 1, false);
         var moves = rules.CandidateMoves().ToArray();
         var context = new StrategyContext(table, moves, [new Card(Suit.Hearts, 13)], 1, false, false) { CurrentPlayer = 1, NextPlayer = 0 };
-        var strategy = PlayerStrategies.Create("Optimerad", 2, null);
+        var strategy = PlayerStrategies.Create("Stormästare", 2, null);
         var captureBothGroups = new Move(queen, MoveKind.Capture, 0b1110);
 
         Assert.That(rules.MatchingMoves(queen, 0b1100), Is.Empty);
@@ -113,7 +133,7 @@ public sealed class WeightedStrategyTests
 
         Assert.That(afterFour.MatchingMoves(ace, 0b1110), Does.Contain(new Move(ace, MoveKind.Capture, 0b1110)));
         Assert.That(afterFour.MatchingMoves(ace, 0b1111), Is.Empty);
-        Assert.That(PlayerStrategies.Create("Taktisk", 3, null).ChooseMove(context, new Random(1)), Is.EqualTo(expected));
+        Assert.That(PlayerStrategies.Create("Mästare", 3, null).ChooseMove(context, new Random(1)), Is.EqualTo(expected));
     }
 
     [Test]

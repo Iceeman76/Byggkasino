@@ -18,7 +18,7 @@ public sealed partial class GameTable : IDisposable
     private readonly Dictionary<int, (TurnResult Result, string Action)> lastComputerMoves = [];
     private readonly string[] preferences = ["", "", "", ""];
     private readonly string[] names = ["", "", "", ""];
-    private readonly string[] strategies = ["Optimerad", "Optimerad", "Optimerad", "Optimerad"];
+    private readonly string[] strategies = [PlayerStrategies.Grandmaster, PlayerStrategies.Grandmaster, PlayerStrategies.Grandmaster, PlayerStrategies.Grandmaster];
     private IPlayerStrategy[] opponents = [];
     private CancellationTokenSource? computerTurns;
     private DotNetObjectReference<GameTable>? boardDropReference;
@@ -31,7 +31,7 @@ public sealed partial class GameTable : IDisposable
     private int playerCount = 2;
     private int humanCount = 1;
     private Card? handCard;
-    private MoveWarning? moveWarning;
+    private Move? moveHint;
     private Move[] offeredMoves = [];
     private Move? computerPreview;
     private ulong selection;
@@ -40,12 +40,10 @@ public sealed partial class GameTable : IDisposable
     private GameSpeed speed = GameSpeed.Normal;
     private GameSpeed computerPreviewSpeed = GameSpeed.Normal;
     private bool sound = true;
-    private bool moveHelp;
     private bool showHistory;
     private bool confirmReset;
 
     private sealed record BoardPosition(int X, int Y);
-    private sealed record MoveWarning(Move Chosen, BoardPosition? Position, MoveAdvice Advice);
     private sealed record UndoState(InteractiveGame Match, int HistoryCount, KeyValuePair<int, (TurnResult Result, string Action)>[] ComputerMoves, bool FirstTurnOfDeal, TableEntry?[] BoardSlots, KeyValuePair<TableEntry, BoardPosition>[] PlacedEntries);
 
     private BrowserPreferences Browser => new(JavaScript);
@@ -97,7 +95,6 @@ public sealed partial class GameTable : IDisposable
         await Browser.RegisterBoardDropAsync(boardDropReference);
         speed = await Browser.GetGameSpeedAsync();
         sound = await Browser.GetAsync("sound") is not "false";
-        moveHelp = await Browser.GetAsync("move-help") is "true";
         for (var seat = 0; seat < preferences.Length; seat++)
         {
             preferences[seat] = await Browser.GetAsync($"name-{seat}") ?? "";
@@ -292,7 +289,7 @@ public sealed partial class GameTable : IDisposable
 
     private void ChooseCard(Card card)
     {
-        moveWarning = null;
+        moveHint = null;
         offeredMoves = [];
         handCard = handCard == card ? null : card;
     }
@@ -302,7 +299,7 @@ public sealed partial class GameTable : IDisposable
 
     private void SelectEntries(ulong entries)
     {
-        moveWarning = null;
+        moveHint = null;
         offeredMoves = [];
         selection = entries;
     }
@@ -466,9 +463,24 @@ public sealed partial class GameTable : IDisposable
         .Select(index => match!.Deal.Table[index])
         .Select(entry => entry.IsBuild ? $"bygget på {entry.Value}" : entry.Cards[0].ToString()));
 
-    private string AdviceDescription(Move move) => move.Kind is MoveKind.Capture
-        ? $"Ta in {BoardCardLabels(move.Selection)} med {move.Card}."
-        : $"Bygg till {BuildDescription(move)} med {move.Card} och {BoardCardLabels(move.Selection)}.";
+    private void ShowMoveHint()
+    {
+        if (CanChoose is false)
+        {
+            return;
+        }
+
+        var deal = match!.Deal;
+        var strategy = new WeightedStrategy(PlayerStrategies.OptimizedFor(deal.PlayerCount));
+        moveHint = deal.ChooseMove(strategy, new Random(0));
+    }
+
+    private string HintDescription(Move move) => move.Kind switch
+    {
+        MoveKind.Trail => $"Lägg ut {move.Card}.",
+        MoveKind.Capture => $"Ta in {BoardCardLabels(move.Selection)} med {move.Card}.",
+        _ => $"Bygg till {BuildDescription(move)} med {move.Card} och {BoardCardLabels(move.Selection)}."
+    };
 
     private string BuildDescription(Move move)
     {
@@ -477,7 +489,7 @@ public sealed partial class GameTable : IDisposable
         return build.Parts == 1 ? $"{build.Value}" : $"{build.Parts} × {build.Value}";
     }
 
-    private async Task PlayHumanAsync(Move move, BoardPosition? position = null, bool confirmed = false)
+    private async Task PlayHumanAsync(Move move, BoardPosition? position = null)
     {
         if (CanChoose is false || match!.Deal.MatchingMoves(move.Card, move.Selection).Contains(move) is false)
         {
@@ -486,12 +498,6 @@ public sealed partial class GameTable : IDisposable
 
         var playedMatch = match!;
 
-        if (moveHelp && confirmed is false && MoveAdvice.Find(playedMatch.Deal, move) is { } advice)
-        {
-            moveWarning = new MoveWarning(move, position, advice);
-            return;
-        }
-
         undoState = new UndoState(playedMatch.Copy(), history.Count, lastComputerMoves.ToArray(), firstTurnOfDeal, boardSlots.ToArray(), placedEntries.ToArray());
         await PlayAsync(move, position);
 
@@ -499,18 +505,6 @@ public sealed partial class GameTable : IDisposable
         {
             await ComputerTurnsAsync();
         }
-    }
-
-    private Task ConfirmMoveAsync(MoveWarning warning, bool useAdvice)
-    {
-        if (ReferenceEquals(moveWarning, warning) is false)
-        {
-            return Task.CompletedTask;
-        }
-
-        moveWarning = null;
-
-        return useAdvice ? PlayHumanAsync(warning.Advice.Alternative, confirmed: true) : PlayHumanAsync(warning.Chosen, warning.Position, confirmed: true);
     }
 
     private void UndoMove()
@@ -686,12 +680,6 @@ public sealed partial class GameTable : IDisposable
         }
 
         await Browser.SaveAsync("sound", sound ? "true" : "false");
-    }
-
-    private async Task SaveMoveHelpAsync()
-    {
-        moveWarning = null;
-        await Browser.SaveAsync("move-help", moveHelp ? "true" : "false");
     }
 
     private void Reset()

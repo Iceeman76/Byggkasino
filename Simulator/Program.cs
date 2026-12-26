@@ -29,17 +29,16 @@ if (args[0] == "train")
 
     File.WriteAllText(path, StrategyFile.Write(result.Parameters));
     Console.WriteLine($"Saved {Path.GetFullPath(path)}");
-    Print("Validation", StrategyTournament.Evaluate(new WeightedStrategy(result.Parameters), new WeightedStrategy(PlayerStrategies.Tactical), players, deals * 2, seed ^ 0x5EED));
+    Print($"Validation vs {PlayerStrategies.Master}", StrategyTournament.Evaluate(new WeightedStrategy(result.Parameters), new WeightedStrategy(PlayerStrategies.Tactical), players, deals * 2, seed ^ 0x5EED));
 }
 else
 {
     var candidate = args.Length > 5 ? StrategyFile.Read(File.ReadAllText(path)) : PlayerStrategies.OptimizedFor(players);
-    Print("Optimized vs tactical", StrategyTournament.Evaluate(new WeightedStrategy(candidate), new WeightedStrategy(PlayerStrategies.Tactical), players, deals, seed));
+    Print($"{PlayerStrategies.Grandmaster} vs {PlayerStrategies.Master}", StrategyTournament.Evaluate(new WeightedStrategy(candidate), new WeightedStrategy(PlayerStrategies.Tactical), players, deals, seed));
 
     if (args[0] == "compare")
     {
-        Print("Optimized vs greedy", StrategyTournament.Evaluate(new WeightedStrategy(candidate), new WeightedStrategy(PlayerStrategies.Greedy), players, deals, seed));
-        Print("Optimized vs random", StrategyTournament.Evaluate(new WeightedStrategy(candidate), new RandomStrategy(), players, deals, seed));
+        Print($"{PlayerStrategies.Grandmaster} vs {PlayerStrategies.Beginner}", StrategyTournament.Evaluate(new WeightedStrategy(candidate), new WeightedStrategy(PlayerStrategies.Greedy), players, deals, seed));
     }
 }
 

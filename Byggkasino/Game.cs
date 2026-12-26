@@ -7,6 +7,7 @@ public sealed class Game
     private readonly Card[] deck;
     private readonly List<Card>[] hands;
     private readonly List<Card>[] captured;
+    private readonly int[] knownCoverValues;
     private readonly IReadOnlyList<Card>[] handViews;
     private readonly IReadOnlyList<Card>[] capturedViews;
     private readonly List<TableEntry> table = [];
@@ -30,6 +31,7 @@ public sealed class Game
         deck = [.. Card.Deck];
         hands = CreatePiles(playerCount);
         captured = CreatePiles(playerCount);
+        knownCoverValues = new int[playerCount];
         handViews = PileViews(hands);
         capturedViews = PileViews(captured);
         sweeps = CreatePiles(playerCount);
@@ -55,6 +57,7 @@ public sealed class Game
         publicCards.UnionWith(source.publicCards);
         hands = CopyPiles(source.hands);
         captured = CopyPiles(source.captured);
+        knownCoverValues = [.. source.knownCoverValues];
         sweeps = CopyPiles(source.sweeps);
         handViews = PileViews(hands);
         capturedViews = PileViews(captured);
@@ -109,7 +112,8 @@ public sealed class Game
         {
             CurrentPlayer = CurrentPlayer,
             NextPlayer = next,
-            NextPlayerHandSize = nextHandSize
+            NextPlayerHandSize = nextHandSize,
+            KnownCoverValues = Array.AsReadOnly((int[])knownCoverValues.Clone())
         };
     }
 
@@ -156,6 +160,18 @@ public sealed class Game
         }
 
         CombineCoveredBuilds(player, move.Card.HandValue);
+        knownCoverValues[player] &= ~(1 << move.Card.HandValue);
+
+        if (table.Any(entry => entry.Owner == player && entry.Value == move.Card.HandValue))
+        {
+            knownCoverValues[player] |= 1 << move.Card.HandValue;
+        }
+
+        if (move.Kind is MoveKind.Build)
+        {
+            knownCoverValues[player] |= 1 << move.BuildValue;
+        }
+
         var result = new TurnResult(player, move, Array.AsReadOnly(cards), sweep) { SweepCancelled = sweepCancelled };
 
         if (RemainingDeck == 0 && hands.All(hand => hand.Count == 0) && table.Count > 0)
@@ -237,6 +253,8 @@ public sealed class Game
 
     private void Deal()
     {
+        Array.Clear(knownCoverValues);
+
         for (var pass = 0; pass < 2; pass++)
         {
             for (var offset = 1; offset <= PlayerCount; offset++)

@@ -8,7 +8,6 @@
         <section class="play-area" aria-label="Spelbord">
             <div class="page-heading">
                 <h1>Spelbord</h1>
-                <label class="move-help"><input id="move-help" type="checkbox" @bind="moveHelp" @bind:after="SaveMoveHelpAsync" />Spelhjälp</label>
             </div>
 
             <div class="table-surround">
@@ -121,7 +120,7 @@
                                         {
                                             var index = indices[entry];
                                             var placement = placedEntries.GetValueOrDefault(entry);
-                                            var selected = (((computerPreview?.Selection ?? selection) >> index) & 1UL) is not 0;
+                                            var selected = (((computerPreview?.Selection ?? moveHint?.Selection ?? selection) >> index) & 1UL) is not 0;
                                             if (entry.IsBuild)
                                             {
                                                 var movableBuild = CanChoose && match.Seat(entry.Owner) < HumanCount;
@@ -161,13 +160,16 @@
                             @if (HumanCount > 0)
                             {
                                 <div class="card-zone hand-zone">
-                                    <h3>Handen</h3>
+                                    <div class="hand-heading">
+                                        <h3>Handen</h3>
+                                        <button type="button" class="move-hint-button" disabled="@(CanChoose is false)" aria-label="Visa dragförslag" aria-controls="game-actions" title="Visa dragförslag" @onclick="ShowMoveHint">?</button>
+                                    </div>
                                     <div class="card-row">
                                         @foreach (var card in match.Deal.Hand(0).OrderBy(card => card.HandValue).ThenBy(card => card.Suit))
                                         {
                                             if (CanChoose)
                                             {
-                                                <PlayingCard @key="card" Value="card" InHand="true" Selected="@(handCard == card)" CanLayOut="CanLayOut(card)" OnSelect="() => ChooseCard(card)" OnDoubleClick="() => PlayDoubleClickedCardAsync(card)" OnDragStart="() => StartDrag(card)" />
+                                                <PlayingCard @key="card" Value="card" InHand="true" Selected="@((moveHint?.Card ?? handCard) == card)" CanLayOut="CanLayOut(card)" OnSelect="() => ChooseCard(card)" OnDoubleClick="() => PlayDoubleClickedCardAsync(card)" OnDragStart="() => StartDrag(card)" />
                                             }
                                             else
                                             {
@@ -185,15 +187,16 @@
 
             @if (match is { Deal.Finished: false })
             {
-                var warning = CanChoose ? moveWarning : null;
-                <div class="action-panel @(warning is not null ? "has-move-warning" : "")" role="region" aria-label="Spelstatus och drag" aria-live="polite">
+                var hint = CanChoose ? moveHint : null;
+                <div id="game-actions" class="action-panel @(hint is not null ? "has-move-hint" : "")" role="region" aria-label="Spelstatus och drag" aria-live="polite">
                     @if (dealRender is not null)
                     {
                         <p>@names[match.Seat(match.Deal.Dealer)] delar ut kort…</p>
                     }
-                    else if (warning is not null)
+                    else if (hint is { } suggestedMove)
                     {
-                        <p><strong>@warning.Advice.Reason</strong> @AdviceDescription(warning.Advice.Alternative)</p>
+                        var description = HintDescription(suggestedMove);
+                        <p title="@description"><strong>Förslag</strong> @description</p>
                     }
                     else if (CanChoose)
                     {
@@ -214,11 +217,10 @@
                         <p class="thinking"><span></span>@names[match.CurrentSeat] spelar…</p>
                     }
                     <div class="game-actions">
-                        @if (warning is not null)
+                        @if (hint is { } recommendedMove)
                         {
-                            <button class="button primary play-advice" @onclick="() => ConfirmMoveAsync(warning, true)">Spela förslaget</button>
-                            <button class="button secondary keep-move" @onclick="() => ConfirmMoveAsync(warning, false)">Spela mitt drag</button>
-                            <button class="text-button" @onclick="() => moveWarning = null">Ändra drag</button>
+                            <button class="button primary play-hint" @onclick="() => PlayHumanAsync(recommendedMove)">Spela förslaget</button>
+                            <button class="text-button hide-hint" aria-label="Dölj förslaget" @onclick="() => moveHint = null">Dölj</button>
                         }
                         else if (CanChoose)
                         {
@@ -247,7 +249,7 @@
                                 <button class="text-button" @onclick="() => SelectEntries(suggestedBuild.Selection)">Markera möjligt bygge</button>
                             }
                         }
-                        @if (warning is null && undoState is not null && dealRender is null)
+                        @if (undoState is not null && dealRender is null)
                         {
                             <button class="text-button undo-move" @onclick="UndoMove">Ångra drag</button>
                         }
@@ -363,7 +365,10 @@
                                 {
                                     <div><label for="strategy-@seat">Strategi</label>
                                         <select id="strategy-@seat" @bind="strategies[seat]">
-                                            <option value="Optimerad">Optimerad</option><option value="Taktisk">Taktisk</option><option value="Direkt">Direkt</option><option value="Slump">Slump</option>
+                                            @foreach (var strategy in PlayerStrategies.BuiltInNames)
+                                            {
+                                                <option value="@strategy">@strategy</option>
+                                            }
                                             @if (customStrategy is not null)
                                             {
                                                 <option value="@PlayerStrategies.Trained">@PlayerStrategies.DisplayName(PlayerStrategies.Trained, customStrategy.Name)</option>
