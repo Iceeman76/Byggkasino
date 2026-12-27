@@ -89,7 +89,24 @@ h1 { font-size: 24px; font-weight: 600; letter-spacing: -.5px; }
 .light { color: #a1b6ca; }
 .table-surround { padding: 10px; border-radius: 14px; background: #111a29; border: 1px solid #2a4058; box-shadow: 0 14px 30px #0004; }
 .table-top { container: game-table / inline-size; border-radius: 7px; border: 1px solid #2c536b; background: radial-gradient(ellipse at 40% 10%, #193b54, transparent 75%), #0e1929; box-shadow: inset 0 0 36px #040a1355; color: #eef3fa; overflow: hidden; min-height: 395px; }
-.table-caption { display: flex; justify-content: space-between; align-items: center; height: 54px; padding: 0 24px; font-size: 10px; font-weight: 600; letter-spacing: 1.5px; color: #a1b6ca; }
+.table-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; min-height: 54px; padding: 5px 24px; font-size: 10px; font-weight: 600; letter-spacing: 1.5px; color: #a1b6ca; }
+.table-dealer { display: inline-flex; align-items: center; gap: 8px; margin-inline-start: auto; min-width: 0; letter-spacing: normal; color: #fff0c3; }
+.table-dealer strong { font-size: 12px; overflow-wrap: anywhere; }
+.dealer-button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 24px;
+  block-size: 24px;
+  border: 1px solid #b08a4d;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #fffdf3, #e6d6ad);
+  box-shadow: inset 0 0 0 2px #f8edcf, inset 0 0 0 3px #c8a772, 0 2px 0 #745432, 0 3px 6px #0006;
+  color: #322618;
+  font: 700 13px/1 Georgia, serif;
+  letter-spacing: normal;
+}
+.table-dealer .dealer-button { inline-size: 32px; block-size: 32px; font-size: 18px; }
 .welcome-table { text-align: center; min-height: 294px; padding: 25px 20px; display: flex; flex-direction: column; justify-content: center; align-items: center; }
 .table-top h2 { font-size: 26px; font-weight: 600; letter-spacing: -.4px; margin-bottom: 12px; }
 .welcome-table p { color: #a2b2c7; font-size: 13px; line-height: 1.7; max-width: 440px; }
@@ -287,7 +304,8 @@ h1 { font-size: 24px; font-weight: 600; letter-spacing: -.5px; }
 .score-avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #1d2c40; color: #a2b2c7; flex-shrink: 0; font-size: 15px; }
 .score-avatar.human { background: #1d4960; color: #c6f6fc; }
 .score-row > div { min-width: 0; }
-.score-row > div strong { display: block; overflow-wrap: anywhere; font-size: 13px; font-weight: 600; }
+.score-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.score-name strong { min-width: 0; overflow-wrap: anywhere; font-size: 13px; font-weight: 600; }
 .score-row small { display: block; color: var(--muted); font-size: 10px; margin-top: 4px; }
 .score-value { margin-left: auto; font-size: 20px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .score-value small { display: inline; font-size: 10px; }
@@ -402,7 +420,7 @@ h1 { font-size: 24px; font-weight: 600; letter-spacing: -.5px; }
   .page-heading h1 { font-size: 20px; }
   .table-surround { padding: 5px; }
   .table-top { min-height: 0; }
-  .table-caption { height: 34px; padding-inline: 12px; }
+  .table-caption { min-height: 34px; padding-inline: 12px; }
   .active-table { min-height: 0; padding: 5px 12px 12px; column-gap: 8px; }
   .turn-heading { gap: 8px; }
   .avatar { width: 32px; height: 32px; flex-shrink: 0; }

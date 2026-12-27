@@ -2,6 +2,10 @@
 
 <PageTitle>Byggkasino</PageTitle>
 
+@{
+    var dealerSeat = match is { Deal.Finished: false } ? match.Seat(match.Deal.Dealer) : openingDraw?.Dealer;
+}
+
 <div class="app-shell">
     <Masthead Speed="speed" SpeedChanged="SetSpeedAsync" Sound="sound" ToggleSound="ToggleSoundAsync" />
     <main class="game-layout">
@@ -14,6 +18,11 @@
                 <div class="table-top">
                     <div class="table-caption">
                         <span>@TableCaption</span>
+                        @if (match is not null && dealerSeat is int dealer)
+                        {
+                            <span class="table-dealer"><span class="dealer-button" role="img" aria-label="Dealer" title="Dealer">D</span> <strong>@Name(dealer)</strong></span>
+                        }
+
                         @if (match is { Deal.Finished: false } && match.Deal.RemainingDeck == 0)
                         {
                             <span class="last-round-label">Sistan</span>
@@ -309,7 +318,13 @@
                         <div class="score-row @(active ? "active" : "") @(winner ? "winner" : "")">
                             <span class="score-avatar" aria-hidden="true">@Avatar(side)</span>
                             <div>
-                                <strong>@Name(side)</strong>
+                                <div class="score-name">
+                                    <strong>@Name(side)</strong>
+                                    @if (side == dealerSeat)
+                                    {
+                                        <span class="dealer-button" role="img" aria-label="Dealer" title="Dealer">D</span>
+                                    }
+                                </div>
                                 @if (side == openingSeat)
                                 {
                                     <small>Först i given</small>

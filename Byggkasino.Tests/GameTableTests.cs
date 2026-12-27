@@ -17,16 +17,22 @@ public sealed class GameTableTests
         using var context = CreateContext(new Random(0), playerCount => OpeningDraw.Draw(playerCount, new Random(2)));
         var table = context.Render<GameTable>();
 
+        Assert.That(table.FindAll(".dealer-button"), Is.Empty);
+
         table.Find("button.start-button").Click();
 
         Assert.That(table.FindAll(".opening-card .playing-card").Select(card => card.GetAttribute("title")), Is.EqualTo(new[] { "Spader 2", "Ruter 9" }));
         Assert.That(table.Find(".opening-draw [role='status']").TextContent, Is.EqualTo("Dator 1 ger första given."));
         Assert.That(table.FindAll(".active-table"), Is.Empty);
+        Assert.That(table.FindAll(".score-row:has(.dealer-button) strong").Select(name => name.TextContent), Is.EqualTo(new[] { "Dator 1" }));
 
         await table.Find("button.deal-button").ClickAsync(new MouseEventArgs());
 
         Assert.That(table.Find(".history-list").TextContent, Does.Contain("Giv 1. Dator 1 delar ut."));
         Assert.That(table.Find(".score-row.active").TextContent, Does.Contain("Du"));
+        Assert.That(table.Find(".table-dealer strong").TextContent, Is.EqualTo("Dator 1"));
+        Assert.That(table.Find(".table-dealer .dealer-button[aria-label='Dealer']").TextContent, Is.EqualTo("D"));
+        Assert.That(table.FindAll(".score-row:has(.dealer-button) strong").Select(name => name.TextContent), Is.EqualTo(new[] { "Dator 1" }));
         Assert.That(table.FindAll(".hand-zone .playing-card"), Has.Count.EqualTo(4));
     }
 
