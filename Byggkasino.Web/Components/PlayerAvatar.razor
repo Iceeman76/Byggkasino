@@ -1,0 +1,14 @@
+<span class="player-avatar @(IsFigure ? "figure-avatar" : "") @Class" style="@Position" aria-hidden="true"></span>
+
+@code {
+    internal const int AnimalCount = 9;
+
+    [Parameter] public int Index { get; set; }
+    [Parameter] public string? Class { get; set; }
+
+    private bool IsFigure => Index >= AnimalCount;
+    private int FigureIndex => Index - AnimalCount;
+    private string Position => IsFigure
+        ? $"--avatar-x: calc(100% * {FigureIndex % 4} / 3); --avatar-y: {FigureIndex / 4 * 50}%"
+        : $"--avatar-x: {Index % 3 * 50}%; --avatar-y: {Index / 3 * 50}%";
+}

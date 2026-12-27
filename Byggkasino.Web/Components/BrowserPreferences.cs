@@ -28,6 +28,14 @@ internal sealed class BrowserPreferences(IJSRuntime javaScript)
     };
 
     public ValueTask SaveGameSpeedAsync(GameSpeed speed) => SaveAsync("game-speed", speed.ToString());
+    public async ValueTask<PlayMode> GetPlayModeAsync() => (await GetAsync("play-mode")) switch
+    {
+        nameof(PlayMode.Coach) => PlayMode.Coach,
+        nameof(PlayMode.Tips) => PlayMode.Tips,
+        _ => PlayMode.Competition
+    };
+
+    public ValueTask SavePlayModeAsync(PlayMode mode) => SaveAsync("play-mode", mode.ToString());
     public ValueTask PlayAsync() => PlayAsync(false);
     public ValueTask PlayAsync(bool capture) => InvokeAsync("byggkasino.play", capture);
     public ValueTask PlaySweepAsync() => InvokeAsync("byggkasino.sweep");

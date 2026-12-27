@@ -9,14 +9,27 @@ namespace Byggkasino.Web.Components;
 
 public sealed partial class GameTable : IDisposable
 {
+    private static readonly string[] ComputerNames = ["Ben", "Mary", "Joe", "Alex"];
+    private static readonly string[] DefaultComputerAvatars = ["gambler", "woman", "sheriff", "robot"];
+    private static readonly (string Key, string Label)[] AvatarOptions =
+    [
+        ("fox", "Räv"), ("bear", "Björn"), ("squirrel", "Ekorre"),
+        ("badger", "Grävling"), ("rabbit", "Kanin"), ("raccoon", "Tvättbjörn"),
+        ("wolf", "Varg"), ("otter", "Utter"), ("lynx", "Lodjur"),
+        ("girl", "Flicka"), ("woman", "Kvinna"), ("boy", "Pojke"), ("man", "Man"),
+        ("professor", "Galen professor"), ("robot", "Robot"), ("gambler", "Gambler"), ("sheriff", "Sheriff"),
+        ("snowman", "Snögubbe"), ("santa", "Tomte")
+    ];
+
     [Inject] private IJSRuntime JavaScript { get; set; } = null!;
     [Inject] private Random Random { get; set; } = null!;
     [Inject] private Func<int, OpeningDraw> DrawOpeningCards { get; set; } = null!;
-    private readonly List<string> history = [];
+    private readonly List<CardText> history = [];
     private readonly List<TableEntry?> boardSlots = [];
     private readonly Dictionary<TableEntry, BoardPosition> placedEntries = [];
-    private readonly Dictionary<int, (TurnResult Result, string Action)> lastComputerMoves = [];
+    private readonly Dictionary<int, ComputerMove> lastComputerMoves = [];
     private readonly string[] preferences = ["", "", "", ""];
+    private readonly string[] avatarChoices = ["", "", "", ""];
     private readonly string[] names = ["", "", "", ""];
     private readonly string[] strategies = [PlayerStrategies.Grandmaster, PlayerStrategies.Grandmaster, PlayerStrategies.Grandmaster, PlayerStrategies.Grandmaster];
     private IPlayerStrategy[] opponents = [];
@@ -39,17 +52,23 @@ public sealed partial class GameTable : IDisposable
     private bool resolvingComputerMove;
     private GameSpeed speed = GameSpeed.Normal;
     private GameSpeed computerPreviewSpeed = GameSpeed.Normal;
+    private PlayMode playMode = PlayMode.Competition;
+    private CoachFeedback? coachFeedback;
+    private CardText? coachObservation;
     private bool sound = true;
     private bool showHistory;
     private bool confirmReset;
 
     private sealed record BoardPosition(int X, int Y);
-    private sealed record UndoState(InteractiveGame Match, int HistoryCount, KeyValuePair<int, (TurnResult Result, string Action)>[] ComputerMoves, bool FirstTurnOfDeal, TableEntry?[] BoardSlots, KeyValuePair<TableEntry, BoardPosition>[] PlacedEntries);
+    private sealed record ComputerMove(TurnResult Result, string Action, int Packet, TableEntry[] BuildsBeforeMove);
+    private sealed record UndoState(InteractiveGame Match, int HistoryCount, KeyValuePair<int, ComputerMove>[] ComputerMoves, bool FirstTurnOfDeal, TableEntry?[] BoardSlots, KeyValuePair<TableEntry, BoardPosition>[] PlacedEntries, CoachFeedback? CoachFeedback, CardText? CoachObservation);
 
     private BrowserPreferences Browser => new(JavaScript);
     private int HumanCount => humanCount;
     private bool IsHumanTurn => match is not null && match.CurrentSeat < HumanCount;
     private bool CanChoose => dealRender is null && match is { Deal.Finished: false } && IsHumanTurn;
+    private bool ShowHints => playMode is not PlayMode.Competition;
+    private bool AllowsUndo => playMode is not PlayMode.Competition;
     private string TableCaption => match switch
     {
         null => openingDraw is null ? "REDO ATT SPELA" : "HUGG OM GIVEN",
@@ -65,22 +84,22 @@ public sealed partial class GameTable : IDisposable
     private IEnumerable<Move> CardMoves => handCard is { } card ? match!.Deal.MoveCandidates.Where(move => move.Card == card) : [];
     private IEnumerable<Move> MatchingMoves => handCard is { } card ? match!.Deal.MatchingMoves(card, selection).OrderBy(move => move.Kind).ThenBy(move => move.BuildValue) : [];
     private IEnumerable<Move> CaptureExtensions => CardMoves.Where(move => move.Kind is MoveKind.Capture && move.Selection != selection && (move.Selection & selection) == selection);
-    private IEnumerable<Move> AdditionalMoves => offeredMoves.Length > 0 ? offeredMoves
+    private IEnumerable<Move> AdditionalMoves => ShowHints is false ? [] : offeredMoves.Length > 0 ? offeredMoves
         : selection is not 0 && handCard is { } card ? MovesAddingOneEntry(card).Where(move => move.Kind is MoveKind.Capture).Concat(CaptureExtensions).Distinct()
         : [];
     private bool CanTrail => handCard is { } card && CanLayOut(card);
     private bool CanLayOut(Card card) => CanChoose && match!.Deal.MatchingMoves(card, 0).Any();
-    private Move? SuggestedCapture => Suggest(MoveKind.Capture);
-    private Move? SuggestedBuild => Suggest(MoveKind.Build);
-    private string SelectionHint => handCard is null ? "Välj ett kort från handen."
-        : selection == 0 && CanTrail ? $"{handCard} valt. Välj bordskort."
-        : offeredMoves.Length > 0 ? $"{handCard} valt. Välj ett drag eller markera fler bordskort."
-        : selection == 0 && SuggestedCapture is not null ? $"{handCard} kan ta in. Markera bordskort för att ta in eller bygga."
-        : MatchingMoves.Any() ? $"{handCard} valt. Välj hur du vill spela kortet."
+    private Move? SuggestedCapture => ShowHints ? Suggest(MoveKind.Capture) : null;
+    private Move? SuggestedBuild => ShowHints ? Suggest(MoveKind.Build) : null;
+    private CardText SelectionHint => handCard is { } card ? (CardText)$"{card} {SelectionInstruction}" : "Välj ett kort från handen.";
+    private string SelectionInstruction => selection == 0 && CanTrail ? "valt. Välj bordskort."
+        : offeredMoves.Length > 0 ? "valt. Välj ett drag eller markera fler bordskort."
+        : selection == 0 && SuggestedCapture is not null ? "kan ta in. Markera bordskort för att ta in eller bygga."
+        : MatchingMoves.Any() ? "valt. Välj hur du vill spela kortet."
         : selection is not 0 && SuggestedCapture is { } capture && (capture.Selection & selection) == selection
-            ? $"{handCard} valt. Välj en fångst som tar med alla grupper, eller markera fler bordskort."
-        : CardMoves.Any() ? $"{handCard} valt. Markera kort eller byggen på bordet."
-        : $"{handCard} kan inte spelas nu. Välj ett annat kort för att behålla täckningen för ditt bygge.";
+            ? "valt. Välj en fångst som tar med alla grupper, eller markera fler bordskort."
+        : CardMoves.Any() ? "valt. Markera kort eller byggen på bordet."
+        : "kan inte spelas nu. Välj ett annat kort för att behålla täckningen för ditt bygge.";
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -94,10 +113,13 @@ public sealed partial class GameTable : IDisposable
         boardDropReference = DotNetObjectReference.Create(this);
         await Browser.RegisterBoardDropAsync(boardDropReference);
         speed = await Browser.GetGameSpeedAsync();
+        playMode = await Browser.GetPlayModeAsync();
         sound = await Browser.GetAsync("sound") is not "false";
         for (var seat = 0; seat < preferences.Length; seat++)
         {
             preferences[seat] = await Browser.GetAsync($"name-{seat}") ?? "";
+            var avatar = await Browser.GetAsync($"avatar-{seat}") ?? "";
+            avatarChoices[seat] = AvatarOptions.Any(option => option.Key == avatar) ? avatar : "";
         }
 
         if (await Browser.GetAsync("trained") is { } saved)
@@ -115,9 +137,22 @@ public sealed partial class GameTable : IDisposable
         StateHasChanged();
     }
 
-    private string DefaultName(int seat) => seat < HumanCount ? "Du" : $"Dator {seat + 1 - HumanCount}";
+    private string DefaultName(int seat) => seat < HumanCount ? "Du" : ComputerNames[seat - HumanCount];
     private string Name(int seat) => match is null ? string.IsNullOrWhiteSpace(preferences[seat]) ? DefaultName(seat) : preferences[seat].Trim() : names[seat];
-    private string Avatar(int seat) => Name(seat)[..1].ToUpperInvariant();
+    private int AvatarIndex(int seat)
+    {
+        var index = Array.FindIndex(AvatarOptions, option => option.Key == avatarChoices[seat]);
+
+        return index >= 0 ? index : DefaultAvatarIndex(seat);
+    }
+
+    private int DefaultAvatarIndex(int seat) => seat < HumanCount ? 0 : Array.FindIndex(AvatarOptions, option => option.Key == DefaultComputerAvatars[seat - HumanCount]);
+
+    private async Task SetAvatarAsync(int seat, string avatar)
+    {
+        avatarChoices[seat] = avatar;
+        await Browser.SaveAsync($"avatar-{seat}", avatar);
+    }
 
     private string SideDetail(int side)
     {
@@ -141,6 +176,7 @@ public sealed partial class GameTable : IDisposable
         .Where(card => card.Points > 0).OrderBy(card => card.HandValue).ThenBy(card => card.Suit);
 
     private void ChangeHumanCount(ChangeEventArgs args) => humanCount = args.Value is "0" ? 0 : 1;
+    private Task SavePlayModeAsync() => Browser.SavePlayModeAsync(playMode).AsTask();
 
     private void StartOpeningDraw()
     {
@@ -232,6 +268,8 @@ public sealed partial class GameTable : IDisposable
         firstTurnOfDeal = true;
         lastComputerMoves.Clear();
         var game = match!;
+        coachFeedback = null;
+        coachObservation = playMode is PlayMode.Coach ? (CardText)$"{Name(game.Seat(game.Deal.Dealer))} delar ut. {Name(game.CurrentSeat)} börjar given." : null;
         boardSlots.Clear();
         placedEntries.Clear();
         boardSlots.AddRange(game.Deal.Table);
@@ -289,17 +327,29 @@ public sealed partial class GameTable : IDisposable
 
     private void ChooseCard(Card card)
     {
-        moveHint = null;
+        if (playMode is PlayMode.Tips)
+        {
+            moveHint = null;
+        }
+
         offeredMoves = [];
         handCard = handCard == card ? null : card;
     }
 
     private void ToggleEntry(int index) => SelectEntries(selection ^ (1UL << index));
-    private void ClearSelection() => SelectEntries(0);
+    private void ClearSelection()
+    {
+        moveHint = null;
+        SelectEntries(0);
+    }
 
     private void SelectEntries(ulong entries)
     {
-        moveHint = null;
+        if (playMode is PlayMode.Tips)
+        {
+            moveHint = null;
+        }
+
         offeredMoves = [];
         selection = entries;
     }
@@ -331,6 +381,12 @@ public sealed partial class GameTable : IDisposable
         StartDrag(card);
         selection |= 1UL << index;
         var moves = deal.MatchingMoves(card, selection).Take(2).ToArray();
+
+        if (ShowHints is false)
+        {
+            return moves.Length == 1 ? PlayHumanAsync(moves[0]) : Task.CompletedTask;
+        }
+
         var immediateBuilds = moves.Where(move => move.Kind is MoveKind.Build).Select(deal.PreviewBuild).ToArray();
         offeredMoves = MovesAddingOneEntry(card)
             .Concat(CaptureExtensions)
@@ -383,7 +439,7 @@ public sealed partial class GameTable : IDisposable
 
     private Task PlayDoubleClickedCardAsync(Card card)
     {
-        if (CanChoose is false)
+        if (ShowHints is false || CanChoose is false)
         {
             return Task.CompletedTask;
         }
@@ -396,8 +452,9 @@ public sealed partial class GameTable : IDisposable
             return PlayHumanAsync(selectedCapture);
         }
 
-        var captures = deal.MoveCandidates.Where(move => move.Card == card && move.Kind is MoveKind.Capture).ToArray();
+        var captures = deal.MoveCandidates.Where(move => move.Card == card && move.Kind is MoveKind.Capture).Distinct().ToArray();
         var matchingCaptures = captures.Where(move => (move.Selection & selection) == selection).ToArray();
+
         SelectEntries(matchingCaptures.Length > 0 ? selection : 0);
         handCard = card;
         offeredMoves = matchingCaptures.Length > 0 ? matchingCaptures : captures;
@@ -456,16 +513,20 @@ public sealed partial class GameTable : IDisposable
 
     private string MoveLabel(Move move) => move.Kind == MoveKind.Capture ? "Ta in" : $"Bygg till {BuildDescription(move)}";
 
-    private string AdditionalMoveLabel(Move move) => selection == 0 ? $"{MoveLabel(move)} {BoardCardLabels(move.Selection)}"
-        : $"{MoveLabel(move)} inklusive {BoardCardLabels(move.Selection & ~selection)}";
+    private CardText AdditionalMoveLabel(Move move) => selection == 0 ? (CardText)$"{MoveLabel(move)} {BoardCardLabels(move.Selection)}"
+        : (CardText)$"{MoveLabel(move)} inklusive {BoardCardLabels(move.Selection & ~selection)}";
 
-    private string BoardCardLabels(ulong entries) => string.Join(" ", MoveRules.SelectedIndices(entries)
-        .Select(index => match!.Deal.Table[index])
-        .Select(entry => entry.IsBuild ? $"bygget på {entry.Value}" : entry.Cards[0].ToString()));
+    private CardText BoardCardLabels(ulong entries)
+    {
+        var labels = MoveRules.SelectedIndices(entries).Select(index => match!.Deal.Table[index])
+            .Select(entry => entry.IsBuild ? (CardText)$"bygget på {entry.Value}" : (CardText)$"{entry.Cards[0]}");
+
+        return $"{labels}";
+    }
 
     private void ShowMoveHint()
     {
-        if (CanChoose is false)
+        if (ShowHints is false || CanChoose is false)
         {
             return;
         }
@@ -475,11 +536,11 @@ public sealed partial class GameTable : IDisposable
         moveHint = deal.ChooseMove(strategy, new Random(0));
     }
 
-    private string HintDescription(Move move) => move.Kind switch
+    private CardText HintDescription(Move move) => move.Kind switch
     {
-        MoveKind.Trail => $"Lägg ut {move.Card}.",
-        MoveKind.Capture => $"Ta in {BoardCardLabels(move.Selection)} med {move.Card}.",
-        _ => $"Bygg till {BuildDescription(move)} med {move.Card} och {BoardCardLabels(move.Selection)}."
+        MoveKind.Trail => (CardText)$"Lägg ut {move.Card}.",
+        MoveKind.Capture => (CardText)$"Ta in {BoardCardLabels(move.Selection)} med {move.Card}.",
+        _ => (CardText)$"Bygg till {BuildDescription(move)} med {move.Card} och {BoardCardLabels(move.Selection)}."
     };
 
     private string BuildDescription(Move move)
@@ -498,7 +559,7 @@ public sealed partial class GameTable : IDisposable
 
         var playedMatch = match!;
 
-        undoState = new UndoState(playedMatch.Copy(), history.Count, lastComputerMoves.ToArray(), firstTurnOfDeal, boardSlots.ToArray(), placedEntries.ToArray());
+        undoState = AllowsUndo ? new UndoState(playedMatch.Copy(), history.Count, lastComputerMoves.ToArray(), firstTurnOfDeal, boardSlots.ToArray(), placedEntries.ToArray(), coachFeedback, coachObservation) : null;
         await PlayAsync(move, position);
 
         if (match == playedMatch)
@@ -509,7 +570,7 @@ public sealed partial class GameTable : IDisposable
 
     private void UndoMove()
     {
-        if (dealRender is not null || undoState is not { } previous)
+        if (AllowsUndo is false || dealRender is not null || undoState is not { } previous)
         {
             return;
         }
@@ -534,6 +595,8 @@ public sealed partial class GameTable : IDisposable
         }
 
         firstTurnOfDeal = previous.FirstTurnOfDeal;
+        coachFeedback = previous.CoachFeedback;
+        coachObservation = previous.CoachObservation;
         undoState = null;
         computerPreview = null;
         resolvingComputerMove = false;
@@ -555,6 +618,8 @@ public sealed partial class GameTable : IDisposable
                 ?? MoveRules.SelectedIndices(move.Selection).Select(index => game.Deal.Table[index]).OrderByDescending(entry => entry.IsBuild).ThenBy(boardSlots.IndexOf).First();
         }
 
+        var feedback = playMode is PlayMode.Coach && IsHumanTurn ? MoveCoach.Assess(game.Deal, move, HintDescription, BuildsLeftByOpponents(game)) : null;
+        var buildsBeforeMove = playMode is PlayMode.Coach && IsHumanTurn is false ? game.Deal.Table.Where(entry => entry.IsBuild).ToArray() : [];
         var result = game.Play(move);
 
         if (buildAnchor is not null && game.Deal.Table.LastOrDefault() is { IsBuild: true } build)
@@ -567,15 +632,41 @@ public sealed partial class GameTable : IDisposable
         }
 
         UpdateBoardSlots(game.Deal.Table);
-        var action = move.Kind switch
+        CardText action = move.Kind switch
         {
-            MoveKind.Trail => $"lade ut {move.Card}",
-            MoveKind.Capture => $"tog in {string.Join(" ", result.Cards.Where(card => card != move.Card))} med {move.Card}",
-            _ => $"byggde till {buildDescription} med {string.Join(" ", result.Cards)}"
+            MoveKind.Trail => (CardText)$"lade ut {move.Card}",
+            MoveKind.Capture => (CardText)$"tog in {result.Cards.Where(card => card != move.Card)} med {move.Card}",
+            _ => (CardText)$"byggde till {buildDescription} med {result.Cards}"
         };
         var sweepDescription = result.SweepCancelled ? " Tabbe! En tabbe per spelare kvittades." : result.Sweep ? " Tabbe!" : "";
-        var description = $"{names[result.Player]} {action}.{sweepDescription}";
-        history.Insert(0, description);
+        history.Insert(0, $"{names[result.Player]} {action}.{sweepDescription}");
+
+        if (playMode is PlayMode.Coach)
+        {
+            var observation = CoachObservation(result, buildDescription);
+
+            if (feedback is not null)
+            {
+                coachFeedback = MoveCoach.AfterPlay(feedback, result);
+
+                if (feedback.Grade is CoachGrade.Forced && result.Sweep)
+                {
+                    observation = null;
+                }
+            }
+            else if (coachFeedback is { AwaitingReply: true } pending)
+            {
+                coachFeedback = MoveCoach.AfterReply(pending, result, names[result.Player]);
+
+                if (result.Sweep && pending.Grade is CoachGrade.Forced)
+                {
+                    observation = null;
+                }
+            }
+
+            var dealUpdate = game.Deal.Finished ? "Given är klar." : game.Deal.Packet > packet ? "Fyra nya kort på handen." : "";
+            coachObservation = observation is null ? (CardText)dealUpdate : (CardText)$"{observation}{(dealUpdate.Length > 0 ? $" {dealUpdate}" : "")}";
+        }
 
         if (result.Player >= HumanCount)
         {
@@ -585,12 +676,12 @@ public sealed partial class GameTable : IDisposable
                 MoveKind.Build => $"Byggde till {buildDescription}",
                 _ => "Lade ut"
             };
-            lastComputerMoves[result.Player] = (result, moveLabel);
+            lastComputerMoves[result.Player] = new ComputerMove(result, moveLabel, packet, buildsBeforeMove);
         }
 
         if (result.RemainingCardsRecipient is int recipient)
         {
-            history.Insert(0, $"{names[recipient]} fick bordets återstående kort: {string.Join(" ", result.RemainingCards)}.");
+            history.Insert(0, $"{names[recipient]} fick bordets återstående kort: {result.RemainingCards}.");
         }
 
         firstTurnOfDeal = false;
@@ -607,6 +698,42 @@ public sealed partial class GameTable : IDisposable
         }
 
         await moveSound;
+    }
+
+    private IEnumerable<TableEntry> BuildsLeftByOpponents(InteractiveGame game)
+    {
+        var deal = game.Deal;
+        var opponents = Enumerable.Range(0, deal.PlayerCount).Where(seat => seat != deal.CurrentPlayer).Select(game.Seat);
+
+        return deal.Table.Where(entry => entry.Owner == deal.CurrentPlayer && opponents.All(seat =>
+            lastComputerMoves.TryGetValue(seat, out var reply) && reply.Packet == deal.Packet && reply.BuildsBeforeMove.Contains(entry)));
+    }
+
+    private CardText? CoachObservation(TurnResult result, string buildDescription)
+    {
+        var player = result.Player < HumanCount ? "Du" : names[result.Player];
+
+        if (result.SweepCancelled)
+        {
+            return $"{player} tömde bordet. En tabbe per spelare kvittades.";
+        }
+
+        if (result.Player < HumanCount)
+        {
+            return null;
+        }
+
+        var points = result.Cards.Sum(card => card.Points);
+
+        return result.Move.Kind switch
+        {
+            MoveKind.Capture when result.Sweep => $"{player} tömde bordet och tog en tabbe.",
+            MoveKind.Capture when points > 0 => $"{player} säkrade {points} poäng i värdekort.",
+            MoveKind.Capture => (CardText)$"{player} tog in {result.Cards.Count} kort med {result.Move.Card}.",
+            MoveKind.Build => $"{player} byggde till {buildDescription}. Håll utkik efter chansen att ta bygget.",
+            _ when result.Move.Card.Points > 0 => (CardText)$"{player} lade ut poängkortet {result.Move.Card}. Det går att plocka upp om du har rätt kort.",
+            _ => (CardText)$"{player} lade ut {result.Move.Card}."
+        };
     }
 
     private async Task ComputerTurnsAsync()
@@ -688,6 +815,8 @@ public sealed partial class GameTable : IDisposable
         match = null;
         openingDraw = null;
         undoState = null;
+        coachFeedback = null;
+        coachObservation = null;
         handCard = null;
         computerPreview = null;
         resolvingComputerMove = false;

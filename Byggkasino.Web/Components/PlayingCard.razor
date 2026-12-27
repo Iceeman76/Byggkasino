@@ -11,7 +11,7 @@
 }
 else
 {
-    <span class="@Style" title="@AccessibleName" data-board-slot="@BoardSlot" data-board-x="@BoardX" data-board-y="@BoardY">
+    <span class="@Style" title="@AccessibleName" role="@(Inline ? "img" : null)" aria-label="@(Inline ? AccessibleName : null)" data-board-slot="@BoardSlot" data-board-x="@BoardX" data-board-y="@BoardY">
         <span class="card-corner">@Value.Label</span><strong>@Value.Symbol</strong>
         @if (Value.Points > 0 && InHand)
         {
@@ -23,8 +23,10 @@ else
 @code {
     [Parameter] public Card Value { get; set; }
     [Parameter] public bool Selected { get; set; }
+    [Parameter] public bool Hinted { get; set; }
     [Parameter] public bool InHand { get; set; }
     [Parameter] public bool Mini { get; set; }
+    [Parameter] public bool Inline { get; set; }
     [Parameter] public bool CanLayOut { get; set; }
     [Parameter] public int? BoardEntry { get; set; }
     [Parameter] public int? BoardSlot { get; set; }
@@ -34,7 +36,7 @@ else
     [Parameter] public EventCallback OnDoubleClick { get; set; }
     [Parameter] public EventCallback OnDragStart { get; set; }
 
-    private string Style => $"playing-card {(Value.IsRed ? "red" : "")} {(Value.Points > 0 ? "special-card" : "")} {(Selected ? "selected" : "")} {(Mini ? "mini-card" : "")}";
+    private string Style => $"playing-card {(Value.IsRed ? "red" : "")} {(Value.Points > 0 ? "special-card" : "")} {(Selected ? "selected" : "")} {(Hinted ? "hinted" : "")} {(Mini ? "mini-card" : "")} {(Inline ? "inline-card" : "")}";
 
     private string AccessibleName => $"{Value.Suit switch { Suit.Clubs => "Klöver", Suit.Diamonds => "Ruter", Suit.Hearts => "Hjärter", _ => "Spader" }} {Value.Label}{(InHand && Value.Points > 0 ? $", {Value.HandValue} ögon" : "")}";
 }

@@ -6,7 +6,13 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
 {
     private const int CaptureValueMask = (1 << 17) - 1;
 
-    public Move ChooseMove(StrategyContext context, Random random)
+    public Move ChooseMove(StrategyContext context, Random random) => Evaluate(context, random, null).Best.Move;
+
+    internal (MoveEvaluation Played, MoveEvaluation Best) CompareMoves(StrategyContext context, Move move) => Evaluate(context, new Random(0), move);
+
+    public readonly record struct MoveEvaluation(Move Move, double Score, double SweepRisk, double Exposure, double Retention);
+
+    private (MoveEvaluation Played, MoveEvaluation Best) Evaluate(StrategyContext context, Random random, Move? playedMove)
     {
         var tableWeights = context.Table.Select(entry => entry.Cards.Sum(Weight)).ToArray();
         var lastCaptureBonus = context.LastTurn && context.SideHadLastCapture is false ? tableWeights.Sum() * parameters.Endgame : 0;
@@ -39,11 +45,12 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
         var looseGroupWeights = assessKnownTrailCaptures ? LooseGroupWeights(context.Table, tableWeights) : [];
         var capturableValueCards = context.LegalMoves.Where(move => move.Kind is MoveKind.Capture && move.Card.Points > 0).Select(move => move.Card).ToHashSet();
         var sweepRisks = new Dictionary<(MoveKind Kind, ulong Selection, int AddedValue), double>();
-        var best = context.LegalMoves[0];
-        var bestValue = double.NegativeInfinity;
+        var best = new MoveEvaluation(context.LegalMoves[0], double.NegativeInfinity, 0, 0, 0);
+        var played = default(MoveEvaluation);
         var ties = 0;
+        var moves = playedMove is { } extra && context.LegalMoves.Contains(extra) is false ? context.LegalMoves.Append(extra) : context.LegalMoves;
 
-        foreach (var move in context.LegalMoves)
+        foreach (var move in moves)
         {
             if (move.Kind is MoveKind.Trail && capturableValueCards.Contains(move.Card))
             {
@@ -76,15 +83,20 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
             }
 
             var retention = parameters.Retain * (cardWeight + Math.Max(0, move.Card.HandValue - 9) * 0.06);
+            var exposure = move.Kind switch
+            {
+                MoveKind.Capture => 0,
+                MoveKind.Build => parameters.Risk * buildThreat * (selectedWeight + cardWeight),
+                _ => parameters.Risk * TrailRisk(move.Card, cardWeight, context.Table, threat, looseGroupWeights, knownNextPlayerValues)
+            };
             var score = move.Kind switch
             {
                 MoveKind.Capture => selectedWeight + cardWeight + (all ? parameters.Sweep : 0) + lastCaptureBonus,
-                MoveKind.Build => parameters.Build * (selectedWeight + cardWeight) * (1 - buildThreat) -
-                                  parameters.Risk * buildThreat * (selectedWeight + cardWeight),
-                _ => -parameters.Risk * TrailRisk(move.Card, cardWeight, context.Table, threat, looseGroupWeights, knownNextPlayerValues)
-                     + (context.LastTurn && context.SideHadLastCapture ? cardWeight : 0)
+                MoveKind.Build => parameters.Build * (selectedWeight + cardWeight) * (1 - buildThreat) - exposure,
+                _ => -exposure + (context.LastTurn && context.SideHadLastCapture ? cardWeight : 0)
             };
             score -= retention;
+            var sweepRisk = 0.0;
 
             if (assessSweeps)
             {
@@ -98,21 +110,28 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
                 }
 
                 score -= parameters.OpponentSweep * risk;
+                sweepRisk = risk;
             }
 
-            if (score > bestValue)
+            var evaluation = new MoveEvaluation(move, score, sweepRisk, exposure, retention);
+
+            if (move == playedMove)
             {
-                best = move;
-                bestValue = score;
+                played = evaluation;
+            }
+
+            if (score > best.Score)
+            {
+                best = evaluation;
                 ties = 1;
             }
-            else if (score == bestValue && random.Next(++ties) == 0)
+            else if (score == best.Score && random.Next(++ties) == 0)
             {
-                best = move;
+                best = evaluation;
             }
         }
 
-        return best;
+        return (played, best);
     }
 
     private double Weight(Card card) => parameters.Card + (card.Suit == Suit.Spades ? parameters.Spade : 0) + card.Points * parameters.Special;

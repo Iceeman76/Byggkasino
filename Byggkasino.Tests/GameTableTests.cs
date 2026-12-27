@@ -1,4 +1,5 @@
 using AngleSharp.Dom;
+using AngleSharp.Html.Dom;
 using Bunit;
 using Byggkasino.Strategies;
 using Byggkasino.Training;
@@ -22,17 +23,17 @@ public sealed class GameTableTests
         table.Find("button.start-button").Click();
 
         Assert.That(table.FindAll(".opening-card .playing-card").Select(card => card.GetAttribute("title")), Is.EqualTo(new[] { "Spader 2", "Ruter 9" }));
-        Assert.That(table.Find(".opening-draw [role='status']").TextContent, Is.EqualTo("Dator 1 ger första given."));
+        Assert.That(table.Find(".opening-draw [role='status']").TextContent, Is.EqualTo("Ben ger första given."));
         Assert.That(table.FindAll(".active-table"), Is.Empty);
-        Assert.That(table.FindAll(".score-row:has(.dealer-button) strong").Select(name => name.TextContent), Is.EqualTo(new[] { "Dator 1" }));
+        Assert.That(table.FindAll(".score-row:has(.dealer-button) strong").Select(name => name.TextContent), Is.EqualTo(new[] { "Ben" }));
 
         await table.Find("button.deal-button").ClickAsync(new MouseEventArgs());
 
-        Assert.That(table.Find(".history-list").TextContent, Does.Contain("Giv 1. Dator 1 delar ut."));
+        Assert.That(table.Find(".history-list").TextContent, Does.Contain("Giv 1. Ben delar ut."));
         Assert.That(table.Find(".score-row.active").TextContent, Does.Contain("Du"));
-        Assert.That(table.Find(".table-dealer strong").TextContent, Is.EqualTo("Dator 1"));
+        Assert.That(table.Find(".table-dealer strong").TextContent, Is.EqualTo("Ben"));
         Assert.That(table.Find(".table-dealer .dealer-button[aria-label='Dealer']").TextContent, Is.EqualTo("D"));
-        Assert.That(table.FindAll(".score-row:has(.dealer-button) strong").Select(name => name.TextContent), Is.EqualTo(new[] { "Dator 1" }));
+        Assert.That(table.FindAll(".score-row:has(.dealer-button) strong").Select(name => name.TextContent), Is.EqualTo(new[] { "Ben" }));
         Assert.That(table.FindAll(".hand-zone .playing-card"), Has.Count.EqualTo(4));
     }
 
@@ -77,6 +78,7 @@ public sealed class GameTableTests
             .First(candidate => candidate.Move.Kind == kind);
         using var context = CreateContext(new Random(seed), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
         var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change("Tips");
         table.Find(".speed-control input[value='Fast']").Change("Fast");
         await StartPlayingAsync(table);
         var history = table.Find(".history-list").TextContent;
@@ -87,6 +89,7 @@ public sealed class GameTableTests
         hintButton.Click();
 
         Assert.That(table.Find(".has-move-hint").TextContent, Does.Contain(expectedMove.Card.ToString()));
+        Assert.That(table.FindAll(".has-move-hint p .inline-card[role='img'][aria-label]").Select(card => card.TextContent), Does.Contain(expectedMove.Card.ToString()));
         Assert.That(table.Find(".hand-zone .playing-card[aria-pressed='true']").GetAttribute("data-card-suit"), Is.EqualTo(((int)expectedMove.Card.Suit).ToString()));
         Assert.That(table.Find(".hand-zone .playing-card[aria-pressed='true']").GetAttribute("data-card-rank"), Is.EqualTo(expectedMove.Card.Rank.ToString()));
         Assert.That(table.FindAll(".board [data-board-entry][aria-pressed='true']").Select(entry => int.Parse(entry.GetAttribute("data-board-entry")!)),
@@ -99,7 +102,469 @@ public sealed class GameTableTests
         await table.Find(".play-hint").ClickAsync(new MouseEventArgs());
 
         Assert.That(table.Find(".history-list").TextContent, Does.Contain(playedDescription));
+        var playedMove = table.FindAll(".history-list p").Single(entry => entry.TextContent.Contains(playedDescription));
+        Assert.That(playedMove.QuerySelectorAll(".inline-card").Select(card => card.TextContent), Does.Contain(expectedMove.Card.ToString()));
         Assert.That(table.FindAll(".has-move-hint"), Is.Empty);
+    }
+
+    [Test]
+    public async Task CoachShowsTheHintInTheSpeechBubbleAndLetsThePlayerMakeTheMove()
+    {
+        var strategy = new WeightedStrategy(PlayerStrategies.OptimizedFor(2));
+        var (seed, capture) = Enumerable.Range(0, 1000)
+            .Select(seed => (seed, Move: new Game(2, 1, new Random(seed)).ChooseMove(strategy, new Random(0))))
+            .First(candidate => candidate.Move.Kind is MoveKind.Capture);
+        using var context = CreateContext(new Random(seed), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
+        var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change("Coach");
+        table.Find(".speed-control input[value='Fast']").Change("Fast");
+        await StartPlayingAsync(table);
+        var history = table.Find(".history-list").TextContent;
+        var questionMark = table.Find(".move-hint-button");
+        questionMark.Click();
+
+        Assert.That(questionMark.GetAttribute("aria-controls"), Is.EqualTo("coach-feedback"));
+        Assert.That(table.Find(".coach-bubble .coach-hint").TextContent, Does.Contain(capture.Card.ToString()));
+        Assert.That(table.FindAll(".has-move-hint, .play-hint"), Is.Empty);
+        Assert.That(table.FindAll(".board .hinted"), Has.Count.EqualTo(MoveRules.SelectedIndices(capture.Selection).Count()));
+        Assert.That(table.FindAll(".hinted[aria-pressed='true']"), Is.Empty);
+        Assert.That(table.Find(".history-list").TextContent, Is.EqualTo(history));
+
+        table.Find(".coach-bubble .hide-hint").Click();
+        Assert.That(table.FindAll(".coach-hint, .hinted"), Is.Empty);
+
+        questionMark.Click();
+        await PlayMarkedCoachMoveAsync(table);
+
+        Assert.That(table.Find(".history-list").TextContent, Does.Contain("Du tog in"));
+        Assert.That(table.FindAll(".coach-hint, .hinted"), Is.Empty);
+    }
+
+    [Test]
+    public async Task CompetitionIsTheDefaultPlayMode()
+    {
+        using var context = CreateContext(new Random(0), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
+        var table = context.Render<GameTable>();
+
+        Assert.That(((IHtmlSelectElement)table.Find("#play-mode")).Value, Is.EqualTo("Competition"));
+        await StartPlayingAsync(table);
+
+        Assert.That(table.FindAll(".move-hint-button, .table-coach"), Is.Empty);
+    }
+
+    [TestCase("Coach", true, true)]
+    [TestCase("Tips", true, false)]
+    [TestCase("Competition", false, false)]
+    public async Task PlayModeIsSavedAndControlsAssistance(string mode, bool hasHint, bool hasCoach)
+    {
+        using var context = CreateContext();
+        var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change(mode);
+
+        Assert.That(context.JSInterop.Invocations.Any(call => call.Identifier == "byggkasino.save" && call.Arguments.SequenceEqual(new[] { "play-mode", mode })), Is.True);
+
+        var (seed, capture) = Enumerable.Range(0, 100)
+            .Select(seed => (seed, new Game(2, 1, new Random(seed)).MoveCandidates.FirstOrDefault(move => move.Kind is MoveKind.Capture)))
+            .First(candidate => candidate.Item2.Kind is MoveKind.Capture);
+        using var reopened = CreateContext(new Random(seed), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
+        reopened.JSInterop.Setup<string?>("byggkasino.get", "play-mode").SetResult(mode);
+        var restoredTable = reopened.Render<GameTable>();
+
+        Assert.That(((IHtmlSelectElement)restoredTable.Find("#play-mode")).Value, Is.EqualTo(mode));
+        await StartPlayingAsync(restoredTable);
+
+        Assert.That(restoredTable.FindAll(".move-hint-button"), Has.Count.EqualTo(hasHint ? 1 : 0));
+        Assert.That(restoredTable.FindAll(".table-coach"), Has.Count.EqualTo(hasCoach ? 1 : 0));
+        var handCard = restoredTable.Find($".hand-zone [data-card-suit='{(int)capture.Card.Suit}'][data-card-rank='{capture.Card.Rank}']");
+        handCard.Click();
+        Assert.That(restoredTable.FindAll(".action-panel button").Any(button => button.TextContent == "Markera möjlig fångst"), Is.EqualTo(hasHint));
+
+        if (hasHint is false)
+        {
+            Assert.That(restoredTable.FindAll(".action-panel .primary"), Is.Empty);
+
+            foreach (var index in MoveRules.SelectedIndices(capture.Selection))
+            {
+                restoredTable.Find($".board [data-board-entry='{index}']").Click();
+            }
+
+            await restoredTable.Find(".action-panel .primary").ClickAsync(new MouseEventArgs());
+            Assert.That(restoredTable.Find(".history-list").TextContent, Does.Contain("Du tog in"));
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task CompetitionRequiresTheCaptureButtonEvenWhenDoubleClickCouldTakeTheEight(bool multipleCaptures)
+    {
+        Card[] opening =
+        [
+            new(Suit.Clubs, 8), new(Suit.Spades, 11), new(Suit.Clubs, 3), new(Suit.Hearts, 3),
+            multipleCaptures ? new(Suit.Clubs, 2) : new(Suit.Diamonds, 9), new(Suit.Hearts, 6), new(Suit.Diamonds, 4), new(Suit.Spades, 12),
+            new(Suit.Spades, 3), new(Suit.Diamonds, 3), new(Suit.Hearts, 8), multipleCaptures ? new(Suit.Hearts, 2) : new(Suit.Clubs, 12)
+        ];
+        using var context = CreateContext(new OpeningDeckRandom(opening), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
+        var table = context.Render<GameTable>();
+        table.Find(".speed-control input[value='Fast']").Change("Fast");
+        await StartPlayingAsync(table);
+        await table.Find(".hand-zone [aria-label='Klöver 8']").DoubleClickAsync(new MouseEventArgs());
+
+        Assert.That(table.Find(".history-list").TextContent, Does.Not.Contain("Du tog in"));
+        Assert.That(table.FindAll(".action-panel .primary"), Is.Empty);
+        table.Find(".hand-zone [aria-label='Klöver 8']").Click();
+        table.Find(".board [aria-label='Hjärter 8']").Click();
+
+        if (multipleCaptures)
+        {
+            table.Find(".board [aria-label='Hjärter 6']").Click();
+            table.Find(".board [aria-label='Hjärter 2']").Click();
+        }
+
+        await table.Find(".hand-zone [aria-label='Klöver 8']").DoubleClickAsync(new MouseEventArgs());
+        Assert.That(table.Find(".history-list").TextContent, Does.Not.Contain("Du tog in"));
+        await table.Find(".action-panel .primary").ClickAsync(new MouseEventArgs());
+
+        var expectedCapture = multipleCaptures ? "Du tog in 6♥ 8♥ 2♥ med 8♣" : "Du tog in 8♥ med 8♣";
+        Assert.That(table.Find(".history-list").TextContent, Does.Contain(expectedCapture));
+    }
+
+    [TestCase(0, "Good", "Bra drag!")]
+    [TestCase(1, "Fair", "Okej drag")]
+    [TestCase(2, "Poor", "dåligt drag")]
+    public async Task CoachExplainsPlayedMovesAndRestoresItsMessageOnUndo(int quality, string grade, string headline)
+    {
+        var strategy = new WeightedStrategy(PlayerStrategies.OptimizedFor(2));
+        var (seed, card) = Enumerable.Range(0, 1000)
+            .Select(seed =>
+            {
+                var game = new Game(2, 1, new Random(seed));
+                var move = game.MoveCandidates.Where(move => move.Kind is MoveKind.Trail).FirstOrDefault(move =>
+                {
+                    var (played, best) = game.CompareMoves(strategy, move);
+                    var gap = best.Score - played.Score;
+
+                    return quality switch { 0 => gap == 0 && game.MoveCandidates.Count > 1, 1 => gap is > 0.2 and < 0.9, _ => gap > 1.2 };
+                });
+
+                return (seed, move.Card);
+            })
+            .First(candidate => candidate.Card.Rank > 0);
+        using var context = CreateContext(new Random(seed), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
+        var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change("Coach");
+        table.Find(".speed-control input[value='Fast']").Change("Fast");
+        await StartPlayingAsync(table);
+        var openingComment = table.Find(".coach-observation").TextContent;
+        table.Find($".hand-zone [data-card-suit='{(int)card.Suit}'][data-card-rank='{card.Rank}']").Click();
+        await table.Find(".trail-button").ClickAsync(new MouseEventArgs());
+
+        Assert.That(table.Find(".table-coach").GetAttribute("data-grade"), Is.EqualTo(grade));
+        Assert.That(table.Find(".coach-grade").TextContent, Does.Contain(headline));
+        Assert.That(table.Find(".coach-feedback p").TextContent.Trim(), Is.Not.EqualTo(headline));
+        Assert.That(table.FindAll(".coach-feedback p"), Has.Count.EqualTo(quality == 0 ? 1 : 2));
+        Assert.That(table.FindAll(".coach-feedback p:nth-child(2) .inline-card").Count, quality == 0 ? Is.Zero : Is.Positive);
+        Assert.That(table.Find(".coach-observation").TextContent, Does.Contain("Ben"));
+
+        table.Find(".undo-move").Click();
+
+        Assert.That(table.FindAll(".coach-grade"), Is.Empty);
+        Assert.That(table.Find(".coach-observation").TextContent, Is.EqualTo(openingComment));
+    }
+
+    [Test]
+    public async Task CoachRecognizesADoubleBuildWhenTheExistingBuildIsAddedAutomatically()
+    {
+        Card[] opening =
+        [
+            new(Suit.Hearts, 6), new(Suit.Hearts, 1), new(Suit.Clubs, 4), new(Suit.Hearts, 4),
+            new(Suit.Spades, 8), new(Suit.Clubs, 11), new(Suit.Clubs, 3), new(Suit.Spades, 5),
+            new(Suit.Spades, 4), new(Suit.Diamonds, 4), new(Suit.Diamonds, 12), new(Suit.Diamonds, 13)
+        ];
+        var game = new Game(2, 1, new OpeningDeckRandom(opening));
+        game.Play(new Move(new Card(Suit.Hearts, 6), MoveKind.Build, 1, 14));
+        game.Play(new Move(new Card(Suit.Clubs, 4), MoveKind.Trail));
+        var three = new Card(Suit.Clubs, 3);
+        var jackIndex = game.Table.ToList().FindIndex(entry => entry.Cards[0] == new Card(Suit.Clubs, 11));
+        var buildIndex = game.Table.ToList().FindIndex(entry => entry.IsBuild);
+        var automaticMove = new Move(three, MoveKind.Build, 1UL << jackIndex, 14);
+        var explicitMove = automaticMove with { Selection = automaticMove.Selection | (1UL << buildIndex) };
+        var strategy = new WeightedStrategy(PlayerStrategies.OptimizedFor(2));
+        var automatic = game.CompareMoves(strategy, automaticMove);
+        var explicitBuild = game.CompareMoves(strategy, explicitMove);
+
+        Assert.That(game.MoveCandidates, Does.Contain(automaticMove).And.Contain(explicitMove));
+        Assert.That(automatic.Played with { Move = explicitMove }, Is.EqualTo(explicitBuild.Played));
+
+        using var context = CreateContext(new OpeningDeckRandom(opening), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
+        var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change("Coach");
+        table.Find(".speed-control input[value='Fast']").Change("Fast");
+        await StartPlayingAsync(table);
+        table.Find(".hand-zone [aria-label='Hjärter 6']").Click();
+        table.Find(".board [aria-label='Spader 8']").Click();
+        await table.FindAll(".action-panel .secondary").Single(button => button.TextContent == "Bygg till 14").ClickAsync(new MouseEventArgs());
+
+        await DropOnEntryAsync(table, table.Find(".hand-zone [aria-label='Klöver 3']"), table.Find(".board [aria-label='Klöver Kn']"));
+
+        Assert.That(table.Find(".board .build-card .build-value").TextContent, Is.EqualTo("2 × 14"));
+        var feedback = table.Find(".coach-feedback").TextContent;
+        Assert.That(feedback, Does.Not.Contain("Bygg till 2 × 14 med 3♣ och Kn♣ bygget på 14"));
+
+        table.Find(".undo-move").Click();
+        table.Find(".hand-zone [aria-label='Klöver 3']").Click();
+        table.Find(".board [aria-label='Klöver Kn']").Click();
+        table.Find(".board .build-card").Click();
+        await table.FindAll(".action-panel .secondary").Single(button => button.TextContent == "Bygg till 2 × 14").ClickAsync(new MouseEventArgs());
+
+        Assert.That(table.Find(".coach-feedback").TextContent, Is.EqualTo(feedback));
+    }
+
+    [Test]
+    public async Task CoachRecognizesBuildingForLillanInsteadOfAnOrdinaryCapture()
+    {
+        Card[] opening =
+        [
+            new(Suit.Clubs, 7), new(Suit.Diamonds, 9), new(Suit.Clubs, 3), new(Suit.Clubs, 4),
+            new(Suit.Diamonds, 12), new(Suit.Hearts, 2), new(Suit.Spades, 11), new(Suit.Spades, 2),
+            new(Suit.Diamonds, 4), new(Suit.Hearts, 4), new(Suit.Hearts, 8), new(Suit.Diamonds, 7)
+        ];
+        using var context = CreateContext(new OpeningDeckRandom(opening), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
+        var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change("Coach");
+        table.Find(".speed-control input[value='Fast']").Change("Fast");
+        await StartPlayingAsync(table);
+        table.Find(".move-hint-button").Click();
+        Assert.That(table.Find(".coach-hint").TextContent, Does.Contain("Ta in 2♥ 7♦ med 9♦"));
+        table.Find(".hand-zone [aria-label='Klöver 7']").Click();
+        table.Find(".board [aria-label='Hjärter 8']").Click();
+        await table.FindAll(".action-panel .secondary").Single(button => button.TextContent == "Bygg till 15").ClickAsync(new MouseEventArgs());
+
+        Assert.That(table.Find(".coach-grade").TextContent, Is.EqualTo("Bra bygge!"));
+        Assert.That(table.Find(".coach-feedback .inline-card").GetAttribute("aria-label"), Is.EqualTo("Spader 2"));
+        Assert.That(table.Find(".coach-feedback").TextContent, Does.Contain("Motståndaren behöver ett ess och Storan"));
+        Assert.That(table.FindAll(".coach-feedback p"), Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task CoachRecognizesTakingALooseSpadeBeforeAnOwnBuildCoveredByLillan()
+    {
+        Card[] opening =
+        [
+            new(Suit.Diamonds, 11), new(Suit.Spades, 2), new(Suit.Hearts, 7), new(Suit.Clubs, 4),
+            new(Suit.Diamonds, 4), new(Suit.Spades, 5), new(Suit.Hearts, 5), new(Suit.Clubs, 11),
+            new(Suit.Spades, 4), new(Suit.Hearts, 4), new(Suit.Clubs, 7), new(Suit.Clubs, 12)
+        ];
+        using var context = CreateContext(new OpeningDeckRandom(opening), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
+        var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change("Coach");
+        table.Find(".speed-control input[value='Fast']").Change("Fast");
+        await StartPlayingAsync(table);
+        table.Find(".hand-zone [aria-label='Ruter Kn']").Click();
+        table.Find(".board [aria-label='Ruter 4']").Click();
+        await table.FindAll(".action-panel .secondary").Single(button => button.TextContent == "Bygg till 15").ClickAsync(new MouseEventArgs());
+
+        table.Find(".move-hint-button").Click();
+        Assert.That(table.Find(".coach-hint").TextContent, Does.Contain("bygget på 15"));
+        table.Find(".hand-zone [aria-label='Hjärter 5']").Click();
+        table.Find(".board [aria-label='Spader 5']").Click();
+        await table.Find(".action-panel .primary").ClickAsync(new MouseEventArgs());
+
+        Assert.That(table.Find(".coach-grade").TextContent, Is.EqualTo("Rimligt att vänta."));
+        Assert.That(table.Find(".coach-feedback").TextContent, Does.Contain("har kvar Lillan till ditt bygge på 15"));
+        Assert.That(table.FindAll(".coach-feedback p"), Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task CoachRecognizesEquivalentCapturesWhenTheSpadeComesFromTheHandOrTheTable()
+    {
+        Card[] opening =
+        [
+            new(Suit.Hearts, 4), new(Suit.Clubs, 2), new(Suit.Hearts, 6), new(Suit.Hearts, 7),
+            new(Suit.Spades, 10), new(Suit.Diamonds, 13), new(Suit.Diamonds, 2), new(Suit.Hearts, 3),
+            new(Suit.Hearts, 10), new(Suit.Spades, 13), new(Suit.Spades, 12), new(Suit.Clubs, 4)
+        ];
+        using var context = CreateContext(new OpeningDeckRandom(opening), _ => new OpeningDraw(0, [[new(0, new Card(Suit.Clubs, 1)), new(1, new Card(Suit.Clubs, 2))]]));
+        var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change("Coach");
+        table.Find(".speed-control input[value='Fast']").Change("Fast");
+        await StartPlayingAsync(table);
+
+        Assert.That(table.FindAll(".board [data-board-entry]").Select(card => card.GetAttribute("aria-label")), Is.EquivalentTo(new[] { "Spader 10", "Ruter K", "Spader D" }));
+        table.Find(".move-hint-button").Click();
+        Assert.That(table.FindAll(".coach-hint .inline-card").Select(card => card.TextContent), Is.EqualTo(new[] { "10♠", "10♥" }));
+        table.Find(".hand-zone [aria-label='Spader K']").Click();
+        table.Find(".board [aria-label='Ruter K']").Click();
+        await table.Find(".action-panel .primary").ClickAsync(new MouseEventArgs());
+
+        Assert.That(table.Find(".coach-grade").TextContent, Is.EqualTo("Likvärdigt drag."));
+        Assert.That(table.Find(".coach-feedback").TextContent, Does.Contain("lika många kort, spader och värdekortspoäng"));
+        Assert.That(table.FindAll(".coach-feedback p"), Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task CoachRecognizesKeepingTheCoverForABuildTheOpponentLeftAlone()
+    {
+        Card[] opening =
+        [
+            new(Suit.Diamonds, 6), new(Suit.Spades, 11), new(Suit.Clubs, 10), new(Suit.Clubs, 2),
+            new(Suit.Clubs, 5), new(Suit.Hearts, 6), new(Suit.Hearts, 13), new(Suit.Hearts, 1),
+            new(Suit.Diamonds, 2), new(Suit.Hearts, 2), new(Suit.Clubs, 7), new(Suit.Diamonds, 3)
+        ];
+        using var context = CreateContext(new OpeningDeckRandom(opening), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
+        var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change("Coach");
+        table.Find(".speed-control input[value='Fast']").Change("Fast");
+        await StartPlayingAsync(table);
+        table.Find(".hand-zone [aria-label='Ruter 6']").Click();
+        table.Find(".board [aria-label='Klöver 5']").Click();
+        await table.FindAll(".action-panel .secondary").Single(button => button.TextContent == "Bygg till 11").ClickAsync(new MouseEventArgs());
+
+        Assert.That(table.Find(".board .build-card").TextContent, Does.Contain("Bygge 11"));
+        Assert.That(table.Find(".board [aria-label='Hjärter 6']"), Is.Not.Null);
+        table.Find(".hand-zone [aria-label='Hjärter K']").Click();
+        await table.Find(".trail-button").ClickAsync(new MouseEventArgs());
+
+        Assert.That(table.Find(".coach-grade").TextContent, Is.EqualTo("Rimligt att vänta."));
+        Assert.That(table.Find(".coach-feedback").TextContent, Does.Contain("Bygget fick ligga kvar förra varvet."));
+        Assert.That(table.Find(".coach-feedback .inline-card").GetAttribute("aria-label"), Is.EqualTo("Spader Kn"));
+        Assert.That(table.FindAll(".coach-feedback p"), Has.Count.EqualTo(1));
+    }
+
+    [TestCase(true, "Det blev tabbe. Det fanns ett säkrare drag.")]
+    [TestCase(false, "Det där kunde ha blivit en tabbe. Det fanns ett säkrare drag.")]
+    public async Task CoachUsesTheActualReplyWhenExplainingAnAvoidableSweep(bool sweep, string explanation)
+    {
+        var strategy = new WeightedStrategy(PlayerStrategies.OptimizedFor(2));
+        var (seed, card) = Enumerable.Range(0, 1000).SelectMany(seed =>
+        {
+            var game = new Game(2, 1, new Random(seed));
+
+            return game.MoveCandidates.Where(move => move.Kind is MoveKind.Trail).Select(move => (seed, move));
+        }).Where(candidate =>
+        {
+            var random = new Random(candidate.seed);
+            var game = new Game(2, 1, random);
+            var (played, best) = game.CompareMoves(strategy, candidate.move);
+
+            if (best.Score - played.Score < 1 || played.SweepRisk - best.SweepRisk < 0.15)
+            {
+                return false;
+            }
+
+            game.Play(candidate.move);
+
+            return game.Play(game.ChooseMove(strategy, random)).Sweep == sweep;
+        }).Select(candidate => (candidate.seed, candidate.move.Card)).First();
+        using var context = CreateContext(new Random(seed), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
+        var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change("Coach");
+        table.Find(".speed-control input[value='Fast']").Change("Fast");
+        await StartPlayingAsync(table);
+        table.Find($".hand-zone [data-card-suit='{(int)card.Suit}'][data-card-rank='{card.Rank}']").Click();
+        await table.Find(".trail-button").ClickAsync(new MouseEventArgs());
+
+        Assert.That(table.Find(".coach-feedback p").TextContent, Is.EqualTo($"Aj, det var ett dåligt drag! {explanation}"));
+        Assert.That(table.FindAll(".coach-feedback p:nth-child(2) .inline-card"), Is.Not.Empty);
+    }
+
+    [TestCase(false, "Snygg tabbe!", "Ditt enda möjliga drag tömde bordet och gav dig en tabbe.")]
+    [TestCase(true, "Tabbarna kvittades!", "Ditt enda möjliga drag tömde bordet. En tabbe per spelare kvittades.")]
+    public async Task CoachRecognizesASweepFromAForcedCapture(bool cancelled, string heading, string explanation)
+    {
+        var strategy = new WeightedStrategy(PlayerStrategies.OptimizedFor(2));
+        var (seed, sweepTurn) = Enumerable.Range(0, 1000).Select(seed =>
+        {
+            var random = new Random(seed);
+            var game = new Game(2, 1, random);
+
+            for (var turn = 0; turn < 8; turn++)
+            {
+                var move = game.ChooseMove(strategy, new Random(0));
+                var forced = game.IsOnlyLegalMove(move);
+                var result = game.Play(move);
+
+                if (forced && result.Sweep && result.SweepCancelled == cancelled)
+                {
+                    return (seed, SweepTurn: turn);
+                }
+
+                game.Play(game.ChooseMove(strategy, random));
+            }
+
+            return (seed, SweepTurn: -1);
+        }).First(candidate => candidate.SweepTurn >= 0);
+        using var context = CreateContext(new Random(seed), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
+        var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change("Coach");
+        table.Find(".speed-control input[value='Fast']").Change("Fast");
+        await StartPlayingAsync(table);
+
+        for (var turn = 0; turn <= sweepTurn; turn++)
+        {
+            table.Find(".move-hint-button").Click();
+            await PlayMarkedCoachMoveAsync(table);
+        }
+
+        Assert.That(table.Find(".coach-grade").TextContent, Is.EqualTo(heading));
+        Assert.That(table.Find(".coach-feedback").TextContent, Does.Contain(explanation));
+        Assert.That(table.FindAll(".coach-feedback p"), Has.Count.EqualTo(1));
+    }
+
+    [TestCase(true, false)]
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    public async Task CoachCommentsOnForcedTrailsWhenTheyCostAValueCardOrLeadToASweep(bool sweep, bool ace)
+    {
+        var strategy = new WeightedStrategy(PlayerStrategies.OptimizedFor(2));
+        var seed = Enumerable.Range(0, 1000).First(seed =>
+        {
+            var random = new Random(seed);
+            var game = new Game(2, 1, random);
+
+            for (var turn = 0; turn < 3; turn++)
+            {
+                game.Play(game.ChooseMove(strategy, new Random(0)));
+                game.Play(game.ChooseMove(strategy, random));
+            }
+
+            if (game.MoveCandidates is not [{ Kind: MoveKind.Trail } forced] || (ace ? forced.Card.Rank is not 1 : forced.Card.Points is not 0))
+            {
+                return false;
+            }
+
+            game.Play(forced);
+
+            return game.Play(game.ChooseMove(strategy, random)).Sweep == sweep;
+        });
+        using var context = CreateContext(new Random(seed), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
+        var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change("Coach");
+        table.Find(".speed-control input[value='Fast']").Change("Fast");
+        await StartPlayingAsync(table);
+
+        for (var turn = 0; turn < 3; turn++)
+        {
+            table.Find(".move-hint-button").Click();
+            await PlayMarkedCoachMoveAsync(table);
+        }
+
+        table.Find(".hand-zone .playing-card").Click();
+        await table.Find(".trail-button").ClickAsync(new MouseEventArgs());
+
+        if (sweep)
+        {
+            Assert.That(table.Find(".coach-grade").TextContent, Is.EqualTo("Aj då!"));
+            Assert.That(table.Find(".coach-feedback").TextContent, Does.Contain("Ben tog en tabbe. Du hade inget annat drag. Sånt händer ibland."));
+        }
+        else if (ace)
+        {
+            Assert.That(table.Find(".coach-grade").TextContent, Is.EqualTo("Synd på esset!"));
+            Assert.That(table.Find(".coach-feedback .inline-card").TextContent, Does.StartWith("E"));
+        }
+        else
+        {
+            Assert.That(table.FindAll(".coach-feedback p"), Is.Empty);
+        }
     }
 
     [TestCase(false)]
@@ -114,6 +579,7 @@ public sealed class GameTableTests
         ];
         using var context = CreateContext(new OpeningDeckRandom(opening), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
         var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change("Tips");
         await StartPlayingAsync(table);
         table.Find(playsTen ? ".hand-zone [aria-label='Klöver 10']" : ".hand-zone [aria-label='Hjärter K']").Click();
         table.Find(playsTen ? ".board [aria-label='Hjärter 10']" : ".board [aria-label='Klöver K']").Click();
@@ -123,6 +589,40 @@ public sealed class GameTableTests
         await capture.ClickAsync(new MouseEventArgs());
 
         Assert.That(table.Find(".history-list").TextContent, Does.Contain(playsTen ? "Du tog in 10♥ 10♦ med 10♣" : "Du tog in K♣ med K♥"));
+    }
+
+    [Test]
+    public async Task CompetitionExplainsWhyTakingOnlyTheBuildIsIncompleteAndDisablesUndo()
+    {
+        Card[] opening =
+        [
+            new(Suit.Clubs, 5), new(Suit.Hearts, 11), new(Suit.Clubs, 2), new(Suit.Clubs, 4),
+            new(Suit.Diamonds, 6), new(Suit.Spades, 7), new(Suit.Diamonds, 4), new(Suit.Clubs, 1),
+            new(Suit.Hearts, 4), new(Suit.Spades, 4), new(Suit.Hearts, 8), new(Suit.Hearts, 3)
+        ];
+        using var context = CreateContext(new OpeningDeckRandom(opening), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
+        var table = context.Render<GameTable>();
+        table.Find(".speed-control input[value='Fast']").Change("Fast");
+        await StartPlayingAsync(table);
+        table.Find(".hand-zone [aria-label='Klöver 5']").Click();
+        table.Find(".board [aria-label='Ruter 6']").Click();
+        await table.FindAll(".action-panel .secondary").Single(button => button.TextContent == "Bygg till 11").ClickAsync(new MouseEventArgs());
+        table.Find(".hand-zone [aria-label='Ruter 4']").Click();
+        table.Find(".board [aria-label='Spader 7']").Click();
+        await table.FindAll(".action-panel .secondary").Single(button => button.TextContent == "Bygg till 2 × 11").ClickAsync(new MouseEventArgs());
+
+        await DropOnEntryAsync(table, table.Find(".hand-zone [aria-label='Hjärter Kn']"), table.Find(".board .build-card"));
+
+        Assert.That(table.Find(".has-capture-warning > p").TextContent, Does.Contain("Fler kort måste tas in."));
+        Assert.That(table.FindAll(".undo-move, #game-actions .primary"), Is.Empty);
+        table.Find(".board [aria-label='Hjärter 8']").Click();
+        table.Find(".board [aria-label='Hjärter 3']").Click();
+
+        Assert.That(table.FindAll(".has-capture-warning"), Is.Empty);
+        await table.Find("#game-actions .primary").ClickAsync(new MouseEventArgs());
+
+        Assert.That(table.Find(".history-list").TextContent, Does.Contain("Du tog in"));
+        Assert.That(table.FindAll(".undo-move"), Is.Empty);
     }
 
     [Test]
@@ -136,6 +636,7 @@ public sealed class GameTableTests
         ];
         using var context = CreateContext(new OpeningDeckRandom(opening), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
         var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change("Tips");
         table.Find(".speed-control input[value='Fast']").Change("Fast");
         await StartPlayingAsync(table);
         table.Find(".hand-zone [aria-label='Spader 4']").Click();
@@ -232,6 +733,7 @@ public sealed class GameTableTests
     {
         using var context = CreateContext(new Random(1453));
         var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change("Tips");
         table.Find(".speed-control input[value='Fast']").Change("Fast");
         await StartPlayingAsync(table);
 
@@ -363,6 +865,57 @@ public sealed class GameTableTests
         Assert.That(table.FindAll(".score-row"), Has.Count.EqualTo(playerCount));
     }
 
+    [TestCase("otter", false)]
+    [TestCase("robot", true)]
+    public async Task PlayersCanChooseAnAvatarAndKeepItAfterReopening(string avatar, bool figure)
+    {
+        using var context = CreateContext();
+        var table = context.Render<GameTable>();
+        var defaults = table.FindAll(".score-avatar").Select(portrait => portrait.GetAttribute("style")).ToArray();
+        var choice = $"input[name='avatar-0'][value='{avatar}']";
+
+        Assert.That(defaults.Distinct().Count(), Is.EqualTo(2));
+        Assert.That(table.FindAll(".score-avatar.figure-avatar"), Has.Count.EqualTo(1));
+        table.Find(choice).Change(avatar);
+        var selected = table.FindAll(".score-avatar")[0].GetAttribute("style");
+
+        Assert.That(selected, Is.Not.EqualTo(defaults[0]));
+        Assert.That(table.FindAll(".score-avatar")[0].ClassList.Contains("figure-avatar"), Is.EqualTo(figure));
+        Assert.That(table.FindAll(".score-avatar")[1].GetAttribute("style"), Is.EqualTo(defaults[1]));
+        var saved = context.JSInterop.Invocations.Single(call => call.Identifier == "byggkasino.save");
+        Assert.That(saved.Arguments, Is.EqualTo(new[] { "avatar-0", avatar }));
+
+        using var reopened = CreateContext(new Random(0), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
+        reopened.JSInterop.Setup<string?>("byggkasino.get", "avatar-0").SetResult(avatar);
+        var restoredTable = reopened.Render<GameTable>();
+        Assert.That(restoredTable.Find("input[name='avatar-0'][checked]").GetAttribute("value"), Is.EqualTo(avatar));
+        restoredTable.Find("input[name='avatar-0'][value='']").Change("");
+        Assert.That(restoredTable.Find(".score-avatar").GetAttribute("style"), Is.EqualTo(defaults[0]));
+        restoredTable.Find(choice).Change(avatar);
+
+        await StartPlayingAsync(restoredTable);
+
+        Assert.That(restoredTable.Find(".turn-heading .avatar").GetAttribute("style"), Is.EqualTo(selected));
+        Assert.That(restoredTable.Find(".score-row.active .score-avatar").GetAttribute("style"), Is.EqualTo(selected));
+    }
+
+    [Test]
+    public void ComputerNamesFollowTheNumberOfHumanPlayersAndRespectSavedNames()
+    {
+        using var context = CreateContext();
+        context.JSInterop.Setup<string?>("byggkasino.get", "name-1").SetResult("Kim");
+        var table = context.Render<GameTable>();
+        table.Find("#player-count").Change("4");
+
+        Assert.That(table.FindAll(".score-name strong").Select(name => name.TextContent), Is.EqualTo(new[] { "Du", "Kim", "Mary", "Joe" }));
+        Assert.That(table.FindAll(".opponent-name input").Select(input => input.GetAttribute("placeholder")), Is.EqualTo(new[] { "Du", "Ben", "Mary", "Joe" }));
+
+        table.Find("#human-count").Change("0");
+
+        Assert.That(table.FindAll(".score-name strong").Select(name => name.TextContent), Is.EqualTo(new[] { "Ben", "Kim", "Joe", "Alex" }));
+        Assert.That(table.FindAll(".opponent-name input").Select(input => input.GetAttribute("placeholder")), Is.EqualTo(new[] { "Ben", "Mary", "Joe", "Alex" }));
+    }
+
     [Test]
     public async Task StrategyLabSimulatesAllSelectedStrategiesInTheSameTournament()
     {
@@ -459,6 +1012,7 @@ public sealed class GameTableTests
         using var context = CreateContext(new OpeningDeckRandom(opening), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
         var table = context.Render<GameTable>();
         table.Find(".speed-control input[value='Fast']").Change("Fast");
+        table.Find("#play-mode").Change("Tips");
         await StartPlayingAsync(table);
 
         var dragged = table.Find(".hand-zone [aria-label='Ruter 8']");
@@ -488,11 +1042,14 @@ public sealed class GameTableTests
         Assert.That(table.Find(".board > .playing-card" + position).GetAttribute("aria-label"), Is.EqualTo("Ruter 8"));
     }
 
-    [Test]
-    public async Task DoubleClickingAHandCardPlaysItInAnAutomaticPosition()
+    [TestCase("Coach", true)]
+    [TestCase("Tips", true)]
+    [TestCase("Competition", false)]
+    public async Task DoubleClickingALayableCardOnlyPlaysItInModesWithAssistance(string mode, bool plays)
     {
         using var context = CreateContext(new Random(FindOpeningWithoutCapture()));
         var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change(mode);
         table.Find(".speed-control input[value='Fast']").Change("Fast");
         await StartPlayingAsync(table);
         var card = table.Find(".hand-zone .playing-card");
@@ -502,8 +1059,8 @@ public sealed class GameTableTests
         card.Click();
         await card.DoubleClickAsync(new MouseEventArgs());
 
-        Assert.That(table.Find(".history-list").TextContent, Does.Contain($"Du lade ut {label}"));
-        Assert.That(table.FindAll(".hand-zone button.playing-card"), Has.Count.EqualTo(3));
+        Assert.That(table.Find(".history-list").TextContent.Contains($"Du lade ut {label}"), Is.EqualTo(plays));
+        Assert.That(table.FindAll(".hand-zone button.playing-card"), Has.Count.EqualTo(plays ? 3 : 4));
     }
 
     [TestCase(false)]
@@ -512,11 +1069,13 @@ public sealed class GameTableTests
     {
         using var context = CreateContext(new Random(1453));
         var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change("Tips");
         await StartPlayingAsync(table);
         var hand = table.FindAll(".hand-zone .playing-card").Select(card => card.GetAttribute("aria-label")).ToArray();
         var board = table.FindAll(".board .playing-card").Select(card => card.GetAttribute("aria-label")).ToArray();
         var history = table.Find(".history-list").TextContent;
-        var play = table.Find(".hand-zone .playing-card").DoubleClickAsync(new MouseEventArgs());
+        table.Find(".hand-zone .playing-card").Click();
+        var play = table.Find(".trail-button").ClickAsync(new MouseEventArgs());
 
         if (computerHasFinished)
         {
@@ -549,6 +1108,7 @@ public sealed class GameTableTests
         using var context = CreateContext(new Random(opening.Seed));
         var moveSound = context.JSInterop.SetupVoid("byggkasino.play", _ => true);
         var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change("Tips");
         await StartPlayingAsync(table);
         var boardBefore = table.FindAll(".board > .playing-card").Select(card => card.TextContent).ToArray();
 
@@ -616,6 +1176,7 @@ public sealed class GameTableTests
         ];
         using var context = CreateContext(new OpeningDeckRandom(opening), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
         var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change("Tips");
         await StartPlayingAsync(table);
 
         var king = table.Find(".hand-zone [aria-label='Spader K']");
@@ -696,6 +1257,7 @@ public sealed class GameTableTests
         ];
         using var context = CreateContext(new OpeningDeckRandom(opening), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
         var table = context.Render<GameTable>();
+        table.Find("#play-mode").Change("Tips");
         await StartPlayingAsync(table);
         await table.Find(".hand-zone [aria-label='Spader K']").DoubleClickAsync(new MouseEventArgs());
 
@@ -738,11 +1300,13 @@ public sealed class GameTableTests
         var displayedMoves = table.FindAll(".computer-move");
         Assert.That(displayedMoves, Has.Count.EqualTo(2));
 
+        string[] names = ["Du", "Ben", "Mary"];
+
         for (var index = 0; index < displayedMoves.Count; index++)
         {
             var result = computerMoves[index];
             var displayedMove = displayedMoves[index];
-            Assert.That(displayedMove.QuerySelector(".computer-move-heading strong")!.TextContent, Is.EqualTo($"Dator {result.Player}"));
+            Assert.That(displayedMove.QuerySelector(".computer-move-heading strong")!.TextContent, Is.EqualTo(names[result.Player]));
             var cards = displayedMove.QuerySelectorAll(".playing-card").Select(card => card.TextContent.Trim()).ToArray();
             var expectedCards = result.Cards.Where(card => card != result.Move.Card).Prepend(result.Move.Card).Select(card => card.ToString());
             Assert.That(cards, Is.EqualTo(expectedCards));
@@ -762,6 +1326,27 @@ public sealed class GameTableTests
 
         return match.CurrentSeat == 0 && match.Deal.MoveCandidates.All(move => move.Kind is not MoveKind.Capture);
     });
+
+    private static Task PlayMarkedCoachMoveAsync(IRenderedComponent<GameTable> table)
+    {
+        var suggestion = table.Find(".coach-hint").TextContent;
+        var boardEntries = table.FindAll(".board .hinted").Select(entry => entry.GetAttribute("data-board-entry")).ToArray();
+        table.Find(".hand-zone .hinted").Click();
+
+        foreach (var index in boardEntries)
+        {
+            table.Find($".board [data-board-entry='{index}']").Click();
+        }
+
+        var button = table.FindAll("#game-actions button").Single(button => button.TextContent switch
+        {
+            "Ta in" => suggestion.Contains("Ta in "),
+            "Lägg ut" => suggestion.Contains("Lägg ut "),
+            var label => label.StartsWith("Bygg till ") && suggestion.Contains($"{label} med ")
+        });
+
+        return button.ClickAsync(new MouseEventArgs());
+    }
 
     private static Task StartPlayingAsync(IRenderedComponent<GameTable> table)
     {

@@ -1,0 +1,18 @@
+@if (Value is not null)
+{
+    @foreach (var part in Value.Parts)
+    {
+        if (part is Card card)
+        {
+            <PlayingCard Value="card" Inline="true" />
+        }
+        else
+        {
+            @part
+        }
+    }
+}
+
+@code {
+    [Parameter] public CardText? Value { get; set; }
+}

@@ -4,6 +4,8 @@
 
 @{
     var dealerSeat = match is { Deal.Finished: false } ? match.Seat(match.Deal.Dealer) : openingDraw?.Dealer;
+    var tipsHint = playMode is PlayMode.Tips && CanChoose ? moveHint : null;
+    var coachHint = playMode is PlayMode.Coach && CanChoose ? moveHint : null;
 }
 
 <div class="app-shell">
@@ -100,7 +102,7 @@
                     {
                         <div class="active-table" @ref="activeTable" data-dealing="@(dealRender is null ? null : match.Deal.Packet == 1 ? "opening" : "hand")" data-deal-sound="@(sound ? "true" : "false")">
                             <div class="turn-heading">
-                                <span class="avatar" aria-hidden="true">@Avatar(match.CurrentSeat)</span>
+                                <PlayerAvatar Class="avatar" Index="AvatarIndex(match.CurrentSeat)" />
                                 <div><p class="eyebrow light">@(IsHumanTurn ? "MÄNNISKANS TUR" : "DATORNS TUR")</p><h2>@names[match.CurrentSeat]</h2></div>
                             </div>
                             <span class="card-back dealer-deck" aria-hidden="true"></span>
@@ -129,11 +131,12 @@
                                         {
                                             var index = indices[entry];
                                             var placement = placedEntries.GetValueOrDefault(entry);
-                                            var selected = (((computerPreview?.Selection ?? moveHint?.Selection ?? selection) >> index) & 1UL) is not 0;
+                                            var selected = (((computerPreview?.Selection ?? tipsHint?.Selection ?? selection) >> index) & 1UL) is not 0;
+                                            var hinted = (((coachHint?.Selection ?? 0) >> index) & 1UL) is not 0;
                                             if (entry.IsBuild)
                                             {
                                                 var movableBuild = CanChoose && match.Seat(entry.Owner) < HumanCount;
-                                                <button @key="((object?)placement ?? position)" type="button" class="build-card @(selected ? "selected" : "")" disabled="@(!CanChoose)" aria-pressed="@selected.ToString().ToLowerInvariant()" data-board-entry="@index" data-board-slot="@position" data-board-x="@placement?.X" data-board-y="@placement?.Y" draggable="@(movableBuild ? "true" : null)" title="@(movableBuild ? "Dra för att flytta bygget" : null)" @onclick="() => ToggleEntry(index)">
+                                                <button @key="((object?)placement ?? position)" type="button" class="build-card @(selected ? "selected" : "") @(hinted ? "hinted" : "")" disabled="@(!CanChoose)" aria-pressed="@selected.ToString().ToLowerInvariant()" data-board-entry="@index" data-board-slot="@position" data-board-x="@placement?.X" data-board-y="@placement?.Y" draggable="@(movableBuild ? "true" : null)" title="@(movableBuild ? "Dra för att flytta bygget" : null)" @onclick="() => ToggleEntry(index)">
                                                     <strong class="build-value">@(entry.Parts > 1 ? $"{entry.Parts} × {entry.Value}" : $"Bygge {entry.Value}")</strong>
                                                     <span class="build-cards" style="@($"--fan-count: {entry.Cards.Count}")">
                                                         @for (var cardIndex = 0; cardIndex < entry.Cards.Count; cardIndex++)
@@ -148,7 +151,7 @@
                                             }
                                             else if (CanChoose)
                                             {
-                                                <PlayingCard @key="entry" Value="entry.Cards[0]" Selected="selected" BoardEntry="index" BoardSlot="position" BoardX="@placement?.X" BoardY="@placement?.Y" OnSelect="() => ToggleEntry(index)" />
+                                                <PlayingCard @key="entry" Value="entry.Cards[0]" Selected="selected" Hinted="hinted" BoardEntry="index" BoardSlot="position" BoardX="@placement?.X" BoardY="@placement?.Y" OnSelect="() => ToggleEntry(index)" />
                                             }
                                             else
                                             {
@@ -171,14 +174,17 @@
                                 <div class="card-zone hand-zone">
                                     <div class="hand-heading">
                                         <h3>Handen</h3>
-                                        <button type="button" class="move-hint-button" disabled="@(CanChoose is false)" aria-label="Visa dragförslag" aria-controls="game-actions" title="Visa dragförslag" @onclick="ShowMoveHint">?</button>
+                                        @if (ShowHints)
+                                        {
+                                            <button type="button" class="move-hint-button" disabled="@(CanChoose is false)" aria-label="Visa dragförslag" aria-controls="@(playMode is PlayMode.Coach ? "coach-feedback" : "game-actions")" title="Visa dragförslag" @onclick="ShowMoveHint">?</button>
+                                        }
                                     </div>
                                     <div class="card-row">
                                         @foreach (var card in match.Deal.Hand(0).OrderBy(card => card.HandValue).ThenBy(card => card.Suit))
                                         {
                                             if (CanChoose)
                                             {
-                                                <PlayingCard @key="card" Value="card" InHand="true" Selected="@((moveHint?.Card ?? handCard) == card)" CanLayOut="CanLayOut(card)" OnSelect="() => ChooseCard(card)" OnDoubleClick="() => PlayDoubleClickedCardAsync(card)" OnDragStart="() => StartDrag(card)" />
+                                                <PlayingCard @key="card" Value="card" InHand="true" Selected="@((tipsHint?.Card ?? handCard) == card)" Hinted="@(coachHint?.Card == card)" CanLayOut="CanLayOut(card)" OnSelect="() => ChooseCard(card)" OnDoubleClick="() => PlayDoubleClickedCardAsync(card)" OnDragStart="() => StartDrag(card)" />
                                             }
                                             else
                                             {
@@ -196,37 +202,42 @@
 
             @if (match is { Deal.Finished: false })
             {
-                var hint = CanChoose ? moveHint : null;
-                <div id="game-actions" class="action-panel @(hint is not null ? "has-move-hint" : "")" role="region" aria-label="Spelstatus och drag" aria-live="polite">
+                var captureNeedsMoreCards = CanChoose && handCard is { } card && match.Deal.CaptureNeedsMoreCards(card, selection);
+                <div id="game-actions" class="action-panel @(tipsHint is not null ? "has-move-hint" : captureNeedsMoreCards ? "has-capture-warning" : "")" role="region" aria-label="Spelstatus och drag" aria-live="polite">
                     @if (dealRender is not null)
                     {
                         <p>@names[match.Seat(match.Deal.Dealer)] delar ut kort…</p>
                     }
-                    else if (hint is { } suggestedMove)
+                    else if (tipsHint is { } suggestedMove)
                     {
                         var description = HintDescription(suggestedMove);
-                        <p title="@description"><strong>Förslag</strong> @description</p>
+                        <p><strong>Förslag</strong> <InlineCardText Value="description" /></p>
+                    }
+                    else if (captureNeedsMoreCards)
+                    {
+                        <p><strong>Fler kort måste tas in.</strong> Markera resten av fångsten.</p>
                     }
                     else if (CanChoose)
                     {
-                        <p title="@SelectionHint">@SelectionHint</p>
+                        var instruction = SelectionHint;
+                        <p title="@instruction.ToString()"><InlineCardText Value="instruction" /></p>
                     }
                     else if (computerPreview is { } preview)
                     {
-                        var action = preview.Kind switch
+                        CardText action = preview.Kind switch
                         {
-                            MoveKind.Trail => $"lägger ut {preview.Card}",
-                            MoveKind.Capture => $"tar in med {preview.Card}",
-                            _ => $"bygger till {BuildDescription(preview)} med {preview.Card}"
+                            MoveKind.Trail => (CardText)$"lägger ut {preview.Card}",
+                            MoveKind.Capture => (CardText)$"tar in med {preview.Card}",
+                            _ => (CardText)$"bygger till {BuildDescription(preview)} med {preview.Card}"
                         };
-                        <p>@names[match.CurrentSeat] @action.</p>
+                        <p>@names[match.CurrentSeat] <InlineCardText Value="action" />.</p>
                     }
                     else
                     {
                         <p class="thinking"><span></span>@names[match.CurrentSeat] spelar…</p>
                     }
                     <div class="game-actions">
-                        @if (hint is { } recommendedMove)
+                        @if (tipsHint is { } recommendedMove)
                         {
                             <button class="button primary play-hint" @onclick="() => PlayHumanAsync(recommendedMove)">Spela förslaget</button>
                             <button class="text-button hide-hint" aria-label="Dölj förslaget" @onclick="() => moveHint = null">Dölj</button>
@@ -243,7 +254,7 @@
                             }
                             @foreach (var move in AdditionalMoves)
                             {
-                                <button class="button @(move.Kind == MoveKind.Capture ? "primary" : "secondary")" @onclick="() => PlayHumanAsync(move)">@AdditionalMoveLabel(move)</button>
+                                <button class="button @(move.Kind == MoveKind.Capture ? "primary" : "secondary")" @onclick="() => PlayHumanAsync(move)"><span><InlineCardText Value="AdditionalMoveLabel(move)" /></span></button>
                             }
                             @if (selection is not 0)
                             {
@@ -265,17 +276,46 @@
                     </div>
                 </div>
             }
+            @if (playMode is PlayMode.Coach && match is not null)
+            {
+                <section class="table-coach" aria-label="Spelcoach" data-grade="@coachFeedback?.Grade">
+                    <span class="coach-mascot" aria-hidden="true">🦉</span>
+                    <div class="coach-bubble">
+                        <h3>Coach Uggla</h3>
+                        <div id="coach-feedback" class="coach-feedback" role="status">
+                            @if (coachHint is { } suggestion)
+                            {
+                                <p class="coach-hint"><strong>Mitt förslag</strong> <InlineCardText Value="HintDescription(suggestion)" /></p>
+                            }
+                            else if (coachFeedback is { Explanation: { } explanation } feedback)
+                            {
+                                <p><strong class="coach-grade">@(feedback.Heading ?? (feedback.Grade switch { CoachGrade.Good => "Bra drag!", CoachGrade.Fair => "Okej drag, men det fanns ett bättre.", _ => "Aj, det var ett dåligt drag!" }))</strong> <InlineCardText Value="explanation" /></p>
+                                @if (feedback.Alternative is { } alternative)
+                                {
+                                    <p><strong>Prova nästa gång</strong> <InlineCardText Value="alternative" /></p>
+                                }
+                            }
+                        </div>
+                        @if (coachHint is not null)
+                        {
+                            <button type="button" class="text-button hide-hint" aria-label="Dölj förslaget" @onclick="() => moveHint = null">Dölj</button>
+                        }
+                        <p class="coach-observation" role="status"><InlineCardText Value="coachObservation" /></p>
+                    </div>
+                </section>
+            }
             @if (lastComputerMoves.Count > 0)
             {
                 <section class="computer-moves" aria-labelledby="computer-moves-heading">
                     <h3 id="computer-moves-heading">Datorernas senaste drag</h3>
                     <div class="computer-move-list">
-                        @foreach (var (result, action) in lastComputerMoves.OrderBy(entry => entry.Key).Select(entry => entry.Value))
+                        @foreach (var computerMove in lastComputerMoves.OrderBy(entry => entry.Key).Select(entry => entry.Value))
                         {
+                            var result = computerMove.Result;
                             <div @key="result.Player" class="computer-move">
                                 <div class="computer-move-heading">
                                     <strong>@names[result.Player]</strong>
-                                    <span>@action@(result.SweepCancelled ? " · Tabbar kvittade" : result.Sweep ? " · Tabbe" : "")</span>
+                                    <span>@computerMove.Action@(result.SweepCancelled ? " · Tabbar kvittade" : result.Sweep ? " · Tabbe" : "")</span>
                                 </div>
                                 <div class="computer-move-cards">
                                     <div class="move-card-group" role="group" aria-label="Spelat kort">
@@ -316,7 +356,7 @@
                         var active = match is { Deal.Finished: false } && match.CurrentSeat == side;
                         var winner = match is { Finished: true } && match.Winners.Contains(side);
                         <div class="score-row @(active ? "active" : "") @(winner ? "winner" : "")">
-                            <span class="score-avatar" aria-hidden="true">@Avatar(side)</span>
+                            <PlayerAvatar Class="score-avatar" Index="AvatarIndex(side)" />
                             <div>
                                 <div class="score-name">
                                     <strong>@Name(side)</strong>
@@ -362,7 +402,19 @@
             {
                 <section class="setup-card">
                     <h2>Nytt spel</h2>
-                    <label for="player-count">Antal spelare</label>
+                    <label for="play-mode">Spelläge</label>
+                    <select id="play-mode" @bind="playMode" @bind:after="SavePlayModeAsync" aria-describedby="play-mode-description">
+                        <option value="@PlayMode.Coach">Coach</option>
+                        <option value="@PlayMode.Tips">Tips</option>
+                        <option value="@PlayMode.Competition">Tävling</option>
+                    </select>
+                    <p class="play-mode-description" id="play-mode-description">@(playMode switch
+                    {
+                        PlayMode.Coach => "Coach Uggla kommenterar spelet och förklarar dina drag. Du kan också be om tips.",
+                        PlayMode.Competition => "Spela på egen hand utan dragförslag eller möjlighet att ångra.",
+                        _ => "Tryck på ? när du vill ha ett dragförslag."
+                    })</p>
+                    <label class="spaced" for="player-count">Antal spelare</label>
                     <select id="player-count" @bind="playerCount">
                         <option value="2">2 spelare</option><option value="3">3 spelare</option><option value="4">4 spelare</option>
                     </select>
@@ -375,7 +427,7 @@
                         {
                             var seat = index;
                             <div class="opponent-setting">
-                                <div class="opponent-name"><label for="seat-@seat">@(seat < HumanCount ? $"Spelare {seat + 1}" : $"Dator {seat + 1 - HumanCount}")</label><input id="seat-@seat" type="text" maxlength="24" @bind="preferences[seat]" placeholder="@DefaultName(seat)" /></div>
+                                <div class="opponent-name"><label for="seat-@seat">@(seat < HumanCount ? $"Spelare {seat + 1}" : $"Namn för {DefaultName(seat)}")</label><input id="seat-@seat" type="text" maxlength="24" @bind="preferences[seat]" placeholder="@DefaultName(seat)" /></div>
                                 @if (seat >= HumanCount)
                                 {
                                     <div><label for="strategy-@seat">Strategi</label>
@@ -391,6 +443,32 @@
                                         </select>
                                     </div>
                                 }
+                                <details class="avatar-picker">
+                                    <summary aria-label="@($"Avatar för {Name(seat)}")">
+                                        <PlayerAvatar Index="AvatarIndex(seat)" />
+                                        <span>Avatar</span>
+                                        <span class="avatar-picker-value">@(avatarChoices[seat].Length == 0 ? "Automatisk" : AvatarOptions[AvatarIndex(seat)].Label)</span>
+                                    </summary>
+                                    <fieldset class="avatar-options" aria-label="@($"Välj avatar för {Name(seat)}")">
+                                        <label class="avatar-option avatar-option-auto" title="Automatisk">
+                                            <input type="radio" name="avatar-@seat" value="" aria-label="Automatisk" checked="@(avatarChoices[seat].Length == 0)" @onchange="() => SetAvatarAsync(seat, string.Empty)" />
+                                            <span><PlayerAvatar Index="DefaultAvatarIndex(seat)" /><small>Automatisk</small></span>
+                                        </label>
+                                        @for (var avatarIndex = 0; avatarIndex < AvatarOptions.Length; avatarIndex++)
+                                        {
+                                            if (avatarIndex is 0 or PlayerAvatar.AnimalCount)
+                                            {
+                                                <span class="avatar-options-heading">@(avatarIndex is 0 ? "Djur" : "Figurer")</span>
+                                            }
+
+                                            var (key, label) = AvatarOptions[avatarIndex];
+                                            <label class="avatar-option" title="@label">
+                                                <input type="radio" name="avatar-@seat" value="@key" aria-label="@label" checked="@(avatarChoices[seat] == key)" @onchange="() => SetAvatarAsync(seat, key)" />
+                                                <span><PlayerAvatar Index="avatarIndex" /></span>
+                                            </label>
+                                        }
+                                    </fieldset>
+                                </details>
                             </div>
                         }
                     </div>
@@ -408,7 +486,7 @@
                     <div class="history-list @(showHistory ? "expanded" : "")">
                         @foreach (var item in history.Take(showHistory ? history.Count : 6))
                         {
-                            <p>@item</p>
+                            <p><InlineCardText Value="item" /></p>
                         }
                     </div>
                     @if (history.Count > 6)

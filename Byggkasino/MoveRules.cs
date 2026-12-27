@@ -52,6 +52,27 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
         }
     }
 
+    internal bool CaptureNeedsMoreCards(Card card, ulong selection)
+    {
+        if (selection is 0 || (selection >> table.Count) is not 0 || hand.Contains(card) is false)
+        {
+            return false;
+        }
+
+        var completed = CompleteCapture(card.HandValue, selection);
+
+        if (completed == selection || KeepsCommitments(card, completed) is false)
+        {
+            return false;
+        }
+
+        var entries = SelectedIndices(selection).Select(index => table[index]).ToArray();
+        var free = entries.Where(entry => entry.IsBuild is false).Select(entry => entry.Value).ToArray();
+        var builds = entries.Where(entry => entry.IsBuild).ToArray();
+
+        return CanCaptureAll(free, builds, card.HandValue);
+    }
+
     internal static bool CanCaptureAll(IReadOnlyList<int> free, IReadOnlyList<TableEntry> builds, int value)
     {
         var incomplete = builds.Where(entry => entry.CanBeCapturedWith(value) is false).ToArray();
@@ -202,7 +223,7 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
         }
     }
 
-    private IEnumerable<Move> LegalMoves()
+    internal IEnumerable<Move> LegalMoves()
     {
         foreach (var card in hand)
         {

@@ -78,6 +78,8 @@ public sealed class Game
     public IReadOnlyList<Move> MoveCandidates => moveCandidates ??= Finished ? [] : Array.AsReadOnly(Rules().CandidateMoves().ToArray());
 
     public IEnumerable<Move> MatchingMoves(Card card, ulong selection) => Finished ? [] : Rules().MatchingMoves(card, selection);
+    public bool CaptureNeedsMoreCards(Card card, ulong selection) => Finished is false && Rules().CaptureNeedsMoreCards(card, selection);
+    public bool IsOnlyLegalMove(Move move) => MoveCandidates is [var candidate] && candidate == move && Rules().LegalMoves().All(legalMove => legalMove == move);
     public TableEntry PreviewBuild(Move move) => Rules().CreateBuild(IncludeCoveredBuilds(move));
 
     public IReadOnlyList<Card> Hand(int player) => handViews[player];
@@ -88,9 +90,26 @@ public sealed class Game
 
     public Move ChooseMove(IPlayerStrategy strategy, Random random) => strategy.ChooseMove(CreateStrategyContext(), random);
 
+    public (WeightedStrategy.MoveEvaluation Played, WeightedStrategy.MoveEvaluation Best) CompareMoves(WeightedStrategy strategy, Move move)
+    {
+        var context = CreateStrategyContext();
+        var playedOutcome = MoveOutcome(move);
+        var legalMovesByOutcome = new Dictionary<Move, Move>();
+
+        foreach (var candidate in context.LegalMoves)
+        {
+            legalMovesByOutcome.TryAdd(MoveOutcome(candidate), candidate);
+        }
+
+        var (played, best) = strategy.CompareMoves(context with { LegalMoves = legalMovesByOutcome.Keys.ToArray() }, playedOutcome);
+        var bestMove = best.Move == playedOutcome ? move : legalMovesByOutcome[best.Move];
+
+        return (played with { Move = move }, best with { Move = bestMove });
+    }
+
     public double OpponentSweepRisk(Move move)
     {
-        var playedMove = move.Kind is MoveKind.Build ? IncludeCoveredBuilds(move) : move;
+        var playedMove = MoveOutcome(move);
         var addedValue = playedMove.Kind switch
         {
             MoveKind.Build => playedMove.Card.Rank + MoveRules.SelectedIndices(playedMove.Selection).Sum(index => Table[index].TotalValue),
@@ -125,7 +144,7 @@ public sealed class Game
         }
 
         var player = CurrentPlayer;
-        var playedMove = move.Kind is MoveKind.Build ? IncludeCoveredBuilds(move) : move;
+        var playedMove = MoveOutcome(move);
         var build = move.Kind is MoveKind.Build ? Rules().CreateBuild(playedMove) : null;
         var indices = MoveRules.SelectedIndices(playedMove.Selection).ToArray();
         var cards = indices.SelectMany(index => table[index].Cards).Append(move.Card).ToArray();
@@ -183,6 +202,8 @@ public sealed class Game
 
         return result;
     }
+
+    private Move MoveOutcome(Move move) => move.Kind is MoveKind.Build ? IncludeCoveredBuilds(move) : move;
 
     private Move IncludeCoveredBuilds(Move move)
     {
