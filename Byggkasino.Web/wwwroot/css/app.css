@@ -70,7 +70,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 .masthead { height: 84px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; font-size: 23px; font-weight: 650; letter-spacing: -.5px; }
 .brand-mark { display: grid; place-items: center; width: 42px; height: 42px; color: var(--accent); background: #142d40; border: 1px solid #2c536b; border-radius: 9px; font-size: 35px; }
-.icon-button { background: var(--surface); color: #b7c8d9; border: 1px solid var(--line); padding: 10px 15px; border-radius: 7px; font-size: 12px; }
+.icon-button { display: inline-grid; place-items: center; background: var(--surface); color: #b7c8d9; border: 1px solid var(--line); padding: 8px; border-radius: 7px; }
 .icon-button:hover { background: #19283c; }
 .header-controls { display: flex; align-items: center; gap: 16px; }
 .speed-control { display: flex; min-inline-size: 0; margin: 0; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
