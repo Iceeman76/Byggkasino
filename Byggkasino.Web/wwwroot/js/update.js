@@ -23,10 +23,12 @@
       if (!currentVersion || checking || !notice.hidden || document.visibilityState === "hidden") return;
 
       checking = true;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10000);
       try {
         const url = new URL("index.html", document.baseURI);
         url.searchParams.set("_version", Date.now());
-        const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10000) });
+        const response = await fetch(url, { cache: "no-store", signal: controller.signal });
         if (!response.ok) return;
 
         const page = new DOMParser().parseFromString(await response.text(), "text/html");
@@ -38,6 +40,7 @@
       } catch {
         return;
       } finally {
+        clearTimeout(timeout);
         checking = false;
       }
     }

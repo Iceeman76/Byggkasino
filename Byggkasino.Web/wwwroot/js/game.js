@@ -17,8 +17,8 @@ if (loadingProgress) {
   observer.observe(app, { childList: true });
 }
 
-const placeSound = new Audio(new URL("audio/card-place-1.ogg", document.baseURI));
-const captureSound = new Audio(new URL("audio/card-slide-1.ogg", document.baseURI));
+const placeSound = new Audio(new URL("audio/card-place-1.wav", document.baseURI));
+const captureSound = new Audio(new URL("audio/card-slide-1.wav", document.baseURI));
 const shuffleSound = new Audio(new URL("audio/card-shuffle.wav", document.baseURI));
 const sweepSound = new Audio(new URL("audio/sweep-fanfare.wav", document.baseURI));
 const dealSound = new Audio(captureSound.src);

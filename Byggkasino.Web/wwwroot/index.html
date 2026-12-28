@@ -21,10 +21,27 @@
       <h1>Byggkasino</h1>
       <p id="loading-message">Laddar spelbordet…</p>
       <progress max="100" aria-labelledby="loading-message"></progress>
+      <a id="loading-retry" href="" hidden>Ladda om</a>
     </main>
   </div>
   <div id="blazor-error-ui" role="alert">Ett fel uppstod. <a href="">Ladda om</a></div>
   <script src="js/game#[.{fingerprint}].js"></script>
-  <script src="_framework/blazor.webassembly#[.{fingerprint}].js"></script>
+  <script src="_framework/blazor.webassembly#[.{fingerprint}].js" autostart="false"></script>
+  <script>
+    (async function () {
+      try {
+        await Blazor.start();
+      } catch (error) {
+        console.error(error);
+        const loadingMessage = document.getElementById("loading-message");
+        if (loadingMessage) {
+          loadingMessage.setAttribute("role", "alert");
+          loadingMessage.textContent = "Spelbordet kunde inte laddas.";
+          document.querySelector(".loading-screen progress").hidden = true;
+          document.getElementById("loading-retry").hidden = false;
+        }
+      }
+    })();
+  </script>
 </body>
 </html>
