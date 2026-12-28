@@ -23,6 +23,7 @@ internal sealed class BrowserPreferences(IJSRuntime javaScript)
     {
         nameof(GameSpeed.Slow) => GameSpeed.Slow,
         nameof(GameSpeed.Fast) => GameSpeed.Fast,
+        nameof(GameSpeed.Direct) => GameSpeed.Direct,
         null when await GetAsync("turbo") is "true" => GameSpeed.Fast,
         _ => GameSpeed.Normal
     };

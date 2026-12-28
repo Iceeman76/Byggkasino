@@ -6,6 +6,8 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
 {
     private const int CaptureValueMask = (1 << 17) - 1;
 
+    internal bool CanSeeOpponentHands { get; init; }
+
     public Move ChooseMove(StrategyContext context, Random random) => Evaluate(context, random, null).Best.Move;
 
     internal (MoveEvaluation Played, MoveEvaluation Best) CompareMoves(StrategyContext context, Move move) => Evaluate(context, new Random(0), move);
@@ -22,7 +24,7 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
         var knownOpponentValues = 0;
         var knownNextPlayerValues = covers?.NextPlayerValues ?? 0;
 
-        if (context.CurrentPlayer is int currentPlayer)
+        if (context.RevealedHandValues is null && context.CurrentPlayer is int currentPlayer)
         {
             foreach (var entry in context.Table)
             {
@@ -244,7 +246,7 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
         {
             var entry = context.Table[index];
 
-            if (entry.IsBuild && entry.Owner == context.NextPlayer)
+            if (context.RevealedHandValues is null && entry.IsBuild && entry.Owner == context.NextPlayer)
             {
                 knownValues |= 1 << entry.Value;
             }
@@ -305,6 +307,11 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
     {
         public static CoverKnowledge? Create(StrategyContext context, int[] unknown)
         {
+            if (context.RevealedHandValues is { } revealed)
+            {
+                return new CoverKnowledge(unknown, 0, 0, 0, revealed.Opponents, revealed.NextPlayer);
+            }
+
             if (context.CurrentPlayer is not int current || context.NextPlayer is not int next || context.KnownCoverValues.Count == 0)
             {
                 return null;

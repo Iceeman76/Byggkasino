@@ -329,6 +329,70 @@ public sealed class GameTests
         }), random);
     }
 
+    [TestCase(7, 8)]
+    [TestCase(8, 7)]
+    public void HandReadingChangesItsMoveWhenTheOpponentCanSweep(int opposingRank, int safeRank)
+    {
+        var queen = new Card(Suit.Clubs, 12);
+        Card[] opening =
+        [
+            queen, new(Suit.Diamonds, opposingRank), new(Suit.Clubs, 7), new(Suit.Clubs, 8),
+            new(Suit.Clubs, 2), new(Suit.Clubs, 3), new(Suit.Diamonds, 9), new(Suit.Clubs, 13),
+            new(Suit.Hearts, 7), new(Suit.Hearts, 8), new(Suit.Diamonds, 3), new(Suit.Clubs, 4)
+        ];
+        var game = new Game(2, 1, new OpeningDeckRandom(opening));
+        game.Play(new Move(queen, MoveKind.Capture, 0b1111));
+        var strategy = PlayerStrategies.CreateHandReading(2);
+
+        var move = game.ChooseMove(strategy, new Random(0));
+
+        Assert.That(move.Kind, Is.EqualTo(MoveKind.Trail));
+        Assert.That(move.Card.Rank, Is.EqualTo(safeRank));
+    }
+
+    [Test]
+    public void CheaterTrailsToForceAWinningEndgameInsteadOfTakingTheImmediateCapture()
+    {
+        var handReading = PlayerStrategies.CreateHandReading(2);
+        var cheater = PlayerStrategies.Create(PlayerStrategies.Cheater, 2, null);
+        var game = CreateEndgame();
+        var player = game.CurrentPlayer;
+        var random = new Random(0);
+
+        var move = game.ChooseMove(cheater, random);
+
+        Assert.That(game.ChooseMove(handReading, random).Kind, Is.EqualTo(MoveKind.Capture));
+        Assert.That(move, Is.EqualTo(new Move(new Card(Suit.Clubs, 10), MoveKind.Trail)));
+        game.Play(move);
+
+        foreach (var reply in game.MoveCandidates)
+        {
+            var line = CreateEndgame();
+            line.Play(move);
+            line.Play(reply);
+
+            while (line.Finished is false)
+            {
+                line.Play(line.ChooseMove(cheater, random));
+            }
+
+            var scores = line.Scores!;
+            Assert.That(scores[player].Total - scores[1 - player].Total, Is.GreaterThanOrEqualTo(2));
+        }
+
+        Game CreateEndgame()
+        {
+            var position = new Game(2, 1, new Random(11));
+
+            while (position.Hand(0).Count + position.Hand(1).Count > 4 || position.RemainingDeck > 0)
+            {
+                position.Play(position.ChooseMove(handReading, new Random(0)));
+            }
+
+            return position;
+        }
+    }
+
     [Test]
     public void StrategyTrainingIsReproducibleAndJsonRoundTrips()
     {
@@ -338,6 +402,51 @@ public sealed class GameTests
         Assert.That(first, Is.EqualTo(second));
         Assert.That(StrategyFile.Read(StrategyFile.Write(first.Parameters)), Is.EqualTo(first.Parameters));
         Assert.That(() => StrategyFile.Read("{}"), Throws.TypeOf<System.Text.Json.JsonException>());
+    }
+
+    [Test]
+    public async Task StrategyTrainingAndValidationUseGrandmasterOnSeparateDeals()
+    {
+        const int seed = 202;
+        const int dealsPerSeat = 16;
+        var optimizer = new GeneticOptimizer(2, dealsPerSeat, seed);
+        var trained = optimizer.Step();
+        var candidate = new WeightedStrategy(trained.Parameters);
+        var grandmaster = PlayerStrategies.Create(PlayerStrategies.Grandmaster, 2, null);
+        var trainingSeed = new Random(seed).Next();
+
+        var validated = await optimizer.ValidateAsync();
+
+        Assert.That(trained.Evaluation, Is.EqualTo(StrategyTournament.Evaluate(candidate, grandmaster, 2, dealsPerSeat, trainingSeed)));
+        Assert.That(validated, Is.EqualTo(StrategyTournament.Evaluate(candidate, grandmaster, 2, dealsPerSeat * 2, seed ^ 0x5EED)));
+        Assert.That(optimizer.CurrentParameters, Is.EqualTo(trained.Parameters));
+    }
+
+    [Test]
+    public async Task MatchEvaluationPlaysToSixteenAndBalancesTheSeats()
+    {
+        var strategy = PlayerStrategies.Create(PlayerStrategies.Grandmaster, 2, null);
+
+        var result = await StrategyTournament.EvaluateAsync(strategy, strategy, 2, 8, 42, TrainingFormat.Matches);
+
+        Assert.That(result.Games, Is.EqualTo(16));
+        Assert.That(result.Wins, Is.EqualTo(8));
+        Assert.That(result.Ties, Is.Zero);
+        Assert.That(result.AveragePoints, Is.GreaterThanOrEqualTo(8));
+    }
+
+    [Test]
+    public async Task DealTournamentSplitsEachTiedWinBetweenTheLeaders()
+    {
+        var participants = Enumerable.Range(1, 3)
+            .Select(player => ($"Strategi {player}", (IPlayerStrategy)new RandomTestMoves())).ToArray();
+
+        var standings = await StrategyTournament.RunTournamentAsync(participants, 100, 615, TrainingFormat.Deals, (_, _) => Task.CompletedTask);
+
+        Assert.That(standings.Select(standing => standing.Matches), Is.All.EqualTo(100));
+        Assert.That(standings.Sum(standing => standing.Ties), Is.GreaterThan(0));
+        Assert.That(standings.Sum(standing => standing.SplitWins), Is.EqualTo(100 - standings.Sum(standing => standing.Wins)).Within(1e-10));
+        Assert.That(standings.Sum(standing => standing.WinShare), Is.EqualTo(1).Within(1e-10));
     }
 
     [Test]

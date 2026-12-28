@@ -42,7 +42,7 @@ async function dealCards(table, speed) {
   const cards = [...handCards.slice(0, 2), ...boardCards.slice(0, 2), ...handCards.slice(2), ...boardCards.slice(2)];
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  if (cards.length === 0 || reducedMotion) {
+  if (cards.length === 0 || reducedMotion || speed === "Direct") {
     if (!opening && table.dataset.dealSound === "true") playSound(dealSound);
     return;
   }

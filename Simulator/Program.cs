@@ -2,9 +2,9 @@ using System.Diagnostics;
 using Byggkasino.Strategies;
 using Byggkasino.Training;
 
-if (args.Length == 0 || args[0] is not ("compare" or "train" or "benchmark"))
+if (args.Length == 0 || args[0] is not ("compare" or "train" or "benchmark" or "cheater"))
 {
-    Console.WriteLine("Usage: Simulator compare|train|benchmark [players=2] [deals-per-side=24] [seed=42] [generations=12] [strategy.json]");
+    Console.WriteLine("Usage: Simulator compare|train|benchmark|cheater [players=2] [deals-per-side=24] [seed=42] [generations=12] [strategy.json]");
     return args.Length == 0 ? 0 : 1;
 }
 
@@ -27,9 +27,22 @@ if (args[0] == "train")
         Print($"Generation {result.Generation}", result.Evaluation);
     }
 
-    File.WriteAllText(path, StrategyFile.Write(result.Parameters));
-    Console.WriteLine($"Saved {Path.GetFullPath(path)}");
-    Print($"Validation vs {PlayerStrategies.Master}", StrategyTournament.Evaluate(new WeightedStrategy(result.Parameters), new WeightedStrategy(PlayerStrategies.Tactical), players, deals * 2, seed ^ 0x5EED));
+    var best = optimizer.BestResult!;
+    File.WriteAllText(path, StrategyFile.Write(best.Parameters));
+    Console.WriteLine($"Saved generation {best.Generation} to {Path.GetFullPath(path)}");
+    Print($"Validation vs {PlayerStrategies.Grandmaster}", await optimizer.ValidateAsync());
+}
+else if (args[0] == "cheater")
+{
+    var candidate = PlayerStrategies.Create(PlayerStrategies.Cheater, players, null);
+    var handReading = PlayerStrategies.CreateHandReading(players);
+    Print($"{PlayerStrategies.Cheater} vs tidigare Fuskare", StrategyTournament.Evaluate(candidate, handReading, players, deals, seed));
+
+    foreach (var name in PlayerStrategies.BuiltInNames.Where(name => name is not PlayerStrategies.Cheater))
+    {
+        var opponent = PlayerStrategies.Create(name, players, null);
+        Print($"{PlayerStrategies.Cheater} vs {name}", StrategyTournament.Evaluate(candidate, opponent, players, deals, seed));
+    }
 }
 else
 {
@@ -50,4 +63,4 @@ int Parse(int index, int minimum, int maximum) => int.TryParse(args[index], out 
     : throw new ArgumentException($"Argument {index} must be between {minimum} and {maximum}.");
 
 static void Print(string label, Evaluation result) =>
-    Console.WriteLine($"{label,-22} {result.Wins,5} wins / {result.Ties,4} ties / {result.Deals,5} deals · {result.WinRate,7:P1} · {result.AveragePoints:F2} points · {result.AverageMargin:+0.00;-0.00;0.00} margin");
+    Console.WriteLine($"{label,-30} {result.Wins,5} wins / {result.Ties,4} ties / {result.Deals,5} deals · {result.WinRate,7:P1} · {result.AveragePoints:F2} points · {result.AverageMargin:+0.00;-0.00;0.00} margin");

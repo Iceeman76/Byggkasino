@@ -41,7 +41,7 @@ public sealed class Game
         Deal();
     }
 
-    private Game(Game source)
+    private Game(Game source, bool searching = false)
     {
         Dealer = source.Dealer;
         PlayerCount = source.PlayerCount;
@@ -54,14 +54,18 @@ public sealed class Game
         lastCapture = source.lastCapture;
         table.AddRange(source.table);
         Table = table.AsReadOnly();
-        publicCards.UnionWith(source.publicCards);
         hands = CopyPiles(source.hands);
         captured = CopyPiles(source.captured);
-        knownCoverValues = [.. source.knownCoverValues];
+        knownCoverValues = searching ? [] : [.. source.knownCoverValues];
         sweeps = CopyPiles(source.sweeps);
         handViews = PileViews(hands);
         capturedViews = PileViews(captured);
         sweepViews = PileViews(sweeps);
+
+        if (searching is false)
+        {
+            publicCards.UnionWith(source.publicCards);
+        }
     }
 
     public int Dealer { get; }
@@ -87,8 +91,20 @@ public sealed class Game
     public int Sweeps(int player) => sweeps[player].Count;
     public IReadOnlyList<Card> SweepCards(int player) => sweepViews[player];
     internal Game Copy() => new(this);
+    internal IEnumerable<Move> SearchMoves => MoveCandidates.DistinctBy(MoveOutcome);
+    internal bool PacketComplete => hands[CurrentPlayer].Count == 0;
 
-    public Move ChooseMove(IPlayerStrategy strategy, Random random) => strategy.ChooseMove(CreateStrategyContext(), random);
+    public Move ChooseMove(IPlayerStrategy strategy, Random random) => strategy is CheaterStrategy cheater
+        ? cheater.ChooseMove(this, random)
+        : strategy.ChooseMove(CreateStrategyContext(strategy is WeightedStrategy { CanSeeOpponentHands: true }), random);
+
+    internal Game Explore(Move move)
+    {
+        var position = new Game(this, searching: true);
+        position.Apply(move, searching: true);
+
+        return position;
+    }
 
     public (WeightedStrategy.MoveEvaluation Played, WeightedStrategy.MoveEvaluation Best) CompareMoves(WeightedStrategy strategy, Move move)
     {
@@ -120,7 +136,7 @@ public sealed class Game
         return WeightedStrategy.OpponentSweepRisk(CreateStrategyContext(), playedMove, addedValue);
     }
 
-    private StrategyContext CreateStrategyContext()
+    private StrategyContext CreateStrategyContext(bool revealOpponentHands = false)
     {
         var oppositionCards = hands.Sum(hand => hand.Count) - hands[CurrentPlayer].Count;
         var unseen = Card.Deck.Where(card => publicCards.Contains(card) is false && hands[CurrentPlayer].Contains(card) is false).ToArray();
@@ -132,8 +148,33 @@ public sealed class Game
             CurrentPlayer = CurrentPlayer,
             NextPlayer = next,
             NextPlayerHandSize = nextHandSize,
-            KnownCoverValues = Array.AsReadOnly((int[])knownCoverValues.Clone())
+            KnownCoverValues = Array.AsReadOnly((int[])knownCoverValues.Clone()),
+            RevealedHandValues = revealOpponentHands && hands[next].Count == nextHandSize ? RevealHandValues(next) : null
         };
+    }
+
+    private (int Opponents, int NextPlayer) RevealHandValues(int nextPlayer)
+    {
+        var opponentValues = 0;
+        var nextValues = 0;
+
+        for (var player = 0; player < PlayerCount; player++)
+        {
+            if (player == CurrentPlayer)
+            {
+                continue;
+            }
+
+            var handValues = hands[player].Aggregate(0, (values, card) => values | (1 << card.HandValue));
+            opponentValues |= handValues;
+
+            if (player == nextPlayer)
+            {
+                nextValues = handValues;
+            }
+        }
+
+        return (opponentValues, nextValues);
     }
 
     public TurnResult Play(Move move)
@@ -143,13 +184,17 @@ public sealed class Game
             throw new InvalidOperationException("The move is not legal.");
         }
 
+        return Apply(move, searching: false)!;
+    }
+
+    private TurnResult? Apply(Move move, bool searching)
+    {
         var player = CurrentPlayer;
         var playedMove = MoveOutcome(move);
         var build = move.Kind is MoveKind.Build ? Rules().CreateBuild(playedMove) : null;
         var indices = MoveRules.SelectedIndices(playedMove.Selection).ToArray();
-        var cards = indices.SelectMany(index => table[index].Cards).Append(move.Card).ToArray();
+        var cards = searching is false || move.Kind is MoveKind.Capture ? indices.SelectMany(index => table[index].Cards).Append(move.Card).ToArray() : [];
         hands[player].Remove(move.Card);
-        publicCards.Add(move.Card);
 
         foreach (var index in indices.Reverse())
         {
@@ -179,6 +224,15 @@ public sealed class Game
         }
 
         CombineCoveredBuilds(player, move.Card.HandValue);
+
+        if (searching)
+        {
+            Advance(stopAtPacketEnd: true);
+
+            return null;
+        }
+
+        publicCards.Add(move.Card);
         knownCoverValues[player] &= ~(1 << move.Card.HandValue);
 
         if (table.Any(entry => entry.Owner == player && entry.Value == move.Card.HandValue))
@@ -299,7 +353,7 @@ public sealed class Game
         Packet++;
     }
 
-    private void Advance()
+    private void Advance(bool stopAtPacketEnd = false)
     {
         moveCandidates = null;
         CurrentPlayer = (CurrentPlayer + 1) % PlayerCount;
@@ -311,7 +365,11 @@ public sealed class Game
 
         if (RemainingDeck > 0)
         {
-            Deal();
+            if (stopAtPacketEnd is false)
+            {
+                Deal();
+            }
+
             return;
         }
 

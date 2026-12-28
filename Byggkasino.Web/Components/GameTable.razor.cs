@@ -750,6 +750,12 @@ public sealed partial class GameTable : IDisposable
         {
             while (source.IsCancellationRequested is false && match is { Deal.Finished: false } && IsHumanTurn is false)
             {
+                if (speed is GameSpeed.Direct)
+                {
+                    await PlayAsync(match.Deal.ChooseMove(opponents[match.CurrentSeat], Random));
+                    continue;
+                }
+
                 var (pause, preview, transition) = speed switch
                 {
                     GameSpeed.Slow => (650, firstTurnOfDeal ? 3200 : 2800, 400),

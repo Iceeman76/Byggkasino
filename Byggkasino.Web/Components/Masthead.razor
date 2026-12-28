@@ -36,7 +36,7 @@
 
 @code {
     private static readonly (GameSpeed Speed, string Label)[] Speeds =
-        [(GameSpeed.Slow, "Långsam"), (GameSpeed.Normal, "Normal"), (GameSpeed.Fast, "Snabb")];
+        [(GameSpeed.Slow, "Långsam"), (GameSpeed.Normal, "Normal"), (GameSpeed.Fast, "Snabb"), (GameSpeed.Direct, "Direkt")];
 
     [Parameter] public bool IsLab { get; set; }
     [Parameter] public GameSpeed Speed { get; set; } = GameSpeed.Normal;

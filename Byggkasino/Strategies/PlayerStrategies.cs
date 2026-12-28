@@ -5,9 +5,10 @@ public static class PlayerStrategies
     public const string Grandmaster = "Stormästare";
     public const string Master = "Mästare";
     public const string Beginner = "Nybörjare";
+    public const string Cheater = "Fuskare";
     public const string Trained = "Tränad";
 
-    public static IReadOnlyList<string> BuiltInNames { get; } = Array.AsReadOnly(new[] { Grandmaster, Master, Beginner });
+    public static IReadOnlyList<string> BuiltInNames { get; } = Array.AsReadOnly(new[] { Grandmaster, Master, Beginner, Cheater });
 
     public static StrategyParameters Greedy { get; } = new(0.35, 0.2, 1, 0.8, 0, 0, 0.25, 1) { OpponentSweep = 1 };
     public static StrategyParameters Tactical { get; } = new(0.32, 0.24, 1.25, 0.9, 0.95, 1.15, 0.5, 1);
@@ -19,10 +20,13 @@ public static class PlayerStrategies
 
     public static string DisplayName(string strategy, string? customName) => strategy is Trained && customName?.Trim() is { Length: > 0 } name ? name : strategy;
 
+    public static WeightedStrategy CreateHandReading(int players) => new(OptimizedFor(players)) { CanSeeOpponentHands = true };
+
     public static IPlayerStrategy Create(string name, int players, StrategyParameters? custom) => name switch
     {
         Beginner or "Direkt" => new WeightedStrategy(Greedy),
         Master or "Taktisk" => new WeightedStrategy(Tactical),
+        Cheater => new CheaterStrategy(players),
         Trained when custom is not null => new WeightedStrategy(custom),
         _ => new WeightedStrategy(OptimizedFor(players))
     };

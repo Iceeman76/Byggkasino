@@ -4,5 +4,6 @@ public enum GameSpeed
 {
     Slow,
     Normal,
-    Fast
+    Fast,
+    Direct
 }

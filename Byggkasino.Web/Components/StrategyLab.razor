@@ -12,7 +12,8 @@
         </div>
         <section class="lab-card strategy-tournament">
             <h2>Strategiturnering</h2>
-            <p>Välj 2–4 strategier. Alla möts i varje parti till 16 poäng. Platserna lottas inför varje parti.</p>
+            <p>Välj 2–4 strategier. Alla möts i varje giv eller parti, med lottade platser.</p>
+            <p>Fuskare ser motståndarnas handkort och söker efter drag fram till nästa utdelning.</p>
             <fieldset class="simulation-controls" disabled="@running">
                 <legend>Strategier i turneringen</legend>
                 <div class="strategy-choices">
@@ -22,11 +23,17 @@
                     }
                 </div>
                 <div class="lab-fields">
-                    <label>Partier <input id="simulation-matches" type="number" min="1" max="100000" @bind="simulationMatches" /></label>
+                    <label>Spelformat
+                        <select id="simulation-format" @bind="simulationFormat">
+                            <option value="@TrainingFormat.Matches">Hela partier till 16 poäng</option>
+                            <option value="@TrainingFormat.Deals">Enskilda givar</option>
+                        </select>
+                    </label>
+                    <label>@(simulationFormat is TrainingFormat.Deals ? "Givar" : "Partier") <input id="simulation-matches" type="number" min="1" max="100000" @bind="simulationGames" /></label>
                     <label>Slumpfrö <input id="simulation-seed" type="number" min="0" placeholder="Slumpmässigt" @bind="simulationSeed" /></label>
                 </div>
                 <div class="game-actions lab-actions">
-                    <button id="simulate" class="button primary" disabled="@(SimulationValid is false)" @onclick="SimulateAsync">Simulera partier</button>
+                    <button id="simulate" class="button primary" disabled="@(SimulationValid is false)" @onclick="SimulateAsync">@(simulationFormat is TrainingFormat.Deals ? "Simulera givar" : "Simulera partier")</button>
                 </div>
             </fieldset>
             @if (simulating)
@@ -34,7 +41,7 @@
                 <div class="lab-status" role="status">@status</div>
                 @if (running)
                 {
-                    <progress class="lab-progress" aria-label="Simulerade partier" max="@workTotal" value="@workCompleted"></progress>
+                    <progress class="lab-progress" aria-label="@(simulationResultFormat is TrainingFormat.Deals ? "Simulerade givar" : "Simulerade partier")" max="@workTotal" value="@workCompleted"></progress>
                     <button class="text-button" @onclick="Stop">Avbryt simulering</button>
                 }
             }
@@ -44,25 +51,60 @@
             }
             @if (simulationStandings.Count > 0)
             {
+                var isDealResult = simulationResultFormat is TrainingFormat.Deals;
                 <div class="lab-table">
                     <table>
-                        <thead><tr><th scope="col">Strategi</th><th scope="col">Vinstandel</th><th scope="col">Vinster</th><th scope="col">Poäng/parti</th><th scope="col">Partier</th></tr></thead>
+                        <thead>
+                            <tr>
+                                <th scope="col">Strategi</th><th scope="col">Vinstandel</th><th scope="col">Vinster</th>
+                                @if (isDealResult)
+                                {
+                                    <th scope="col">Lika</th>
+                                }
+                                <th scope="col">@(isDealResult ? "Poäng/giv" : "Poäng/parti")</th><th scope="col">@(isDealResult ? "Givar" : "Partier")</th>
+                            </tr>
+                        </thead>
                         <tbody>
                             @foreach (var standing in simulationStandings)
                             {
-                                <tr><th scope="row">@standing.Name</th><td>@standing.WinShare.ToString("P1", SwedishNumbers)</td><td>@standing.Wins</td><td>@standing.AveragePoints.ToString("F2", SwedishNumbers)</td><td>@standing.Matches</td></tr>
+                                <tr>
+                                    <th scope="row">@standing.Name</th><td>@standing.WinShare.ToString("P1", SwedishNumbers)</td><td>@standing.Wins</td>
+                                    @if (isDealResult)
+                                    {
+                                        <td>@standing.Ties</td>
+                                    }
+                                    <td>@standing.AveragePoints.ToString("F2", SwedishNumbers)</td><td>@standing.Matches</td>
+                                </tr>
                             }
                         </tbody>
                     </table>
                 </div>
+                @if (isDealResult)
+                {
+                    <p>Vid lika poäng i ledningen delas vinsten mellan de ledande strategierna.</p>
+                }
             }
         </section>
         <div class="lab-grid">
-            <section class="lab-card">
+            <section class="lab-card training-card">
                 <h2>Jämför och träna</h2>
                 <div class="lab-fields">
                     <label>Spelare <select id="training-players" @bind="players" disabled="@running"><option value="2">2 spelare</option><option value="3">3 spelare</option><option value="4">4 spelare</option></select></label>
-                    <label>Givar per plats <input id="training-deals" type="number" min="4" max="200" @bind="deals" disabled="@running" /></label>
+                    <label>Startvärden
+                        <select id="training-start" @bind="trainingStart" disabled="@running">
+                            @foreach (var start in AvailableStarts)
+                            {
+                                <option @key="start" value="@start">@GetStart(start).Name</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Spelformat
+                        <select id="training-format" @bind="trainingFormat" disabled="@running">
+                            <option value="@TrainingFormat.Deals">Enskilda givar</option>
+                            <option value="@TrainingFormat.Matches">Hela partier till 16 poäng</option>
+                        </select>
+                    </label>
+                    <label>@(trainingFormat is TrainingFormat.Matches ? "Partier per plats" : "Givar per plats") <input id="training-deals" type="number" min="4" max="200" @bind="gamesPerSeat" disabled="@running" /></label>
                     <label>Slumpfrö <input id="training-seed" type="number" min="0" placeholder="Slumpmässigt" @bind="seed" disabled="@running" /></label>
                     <label>Generationer <input id="training-generations" type="number" min="1" max="30" @bind="generations" disabled="@running" /></label>
                 </div>
@@ -92,11 +134,21 @@
                 {
                     <div class="lab-table">
                         <table>
-                            <thead><tr><th scope="col">Strategi</th><th scope="col">Vinster</th><th scope="col">Lika</th><th scope="col">Givar</th><th scope="col">Poäng/giv</th></tr></thead>
+                            <thead><tr><th scope="col">Strategi</th><th scope="col">Vinster</th><th scope="col">Lika</th><th scope="col">@(resultFormat is TrainingFormat.Matches ? "Partier" : "Givar")</th><th scope="col">Vinstandel</th><th scope="col">@(resultFormat is TrainingFormat.Matches ? "Poäng/parti" : "Poäng/giv")</th></tr></thead>
                             <tbody>
                                 @foreach (var row in rows)
                                 {
-                                    <tr><th scope="row">@row.Label</th><td>@row.Result.Wins</td><td>@row.Result.Ties</td><td>@row.Result.Deals</td><td>@row.Result.AveragePoints.ToString("F2", SwedishNumbers)</td></tr>
+                                    var isBest = row.Generation > 0 && row.Generation == bestGeneration;
+                                    <tr class="@(isBest ? "best-generation" : null)">
+                                        <th scope="row">
+                                            @row.Label
+                                            @if (isBest)
+                                            {
+                                                <span class="best-generation-star" role="img" aria-label="Bäst hittills" title="Bäst hittills">★</span>
+                                            }
+                                        </th>
+                                        <td>@row.Result.Wins</td><td>@row.Result.Ties</td><td>@row.Result.Games</td><td>@row.Result.WinRate.ToString("P1", SwedishNumbers)</td><td>@row.Result.AveragePoints.ToString("F2", SwedishNumbers)</td>
+                                    </tr>
                                 }
                             </tbody>
                         </table>
@@ -105,18 +157,22 @@
             </section>
             <section class="lab-card">
                 <h2 id="strategy-parameters-heading">Strategiparametrar</h2>
-                @if (trainingBaseline is { } baseline)
+                @{
+                    var displayed = SelectedStart;
+                    var baseline = trainingStart is TrainingStart.Current ? trainingBaseline : null;
+                }
+                @if (baseline is not null)
                 {
-                    <p>Träningen startade från @PlayerStrategies.Grandmaster för @baseline.Players spelare.</p>
+                    <p>Träningen startade med @baseline.Name för @baseline.Players spelare.</p>
                 }
                 else
                 {
-                    <p>@(custom is null ? $"Visar {PlayerStrategies.Grandmaster} för valt spelarantal." : "Visar din anpassade strategi.")</p>
+                    <p>Visar @displayed.Name.</p>
                 }
                 <table class="parameter-list" aria-labelledby="strategy-parameters-heading">
                     @{
-                        var values = ActiveParameters.Values();
-                        var before = trainingBaseline?.Parameters.Values();
+                        var values = displayed.Parameters.Values();
+                        var before = baseline?.Parameters.Values();
                     }
                     <colgroup>
                         <col />
@@ -152,7 +208,7 @@
                 <div class="game-actions lab-actions parameter-actions">
                     <label class="button secondary import-label">Importera JSON<InputFile OnChange="ImportAsync" accept="application/json,.json" disabled="@running" /></label>
                     <button class="button secondary" disabled="@running" @onclick="DownloadAsync">Exportera JSON</button>
-                    <button class="button primary" disabled="@(running || custom is null && string.IsNullOrWhiteSpace(strategyName))" @onclick="SaveAsync">Använd vid spelbordet</button>
+                    <button class="button primary" disabled="@(running || trainingStart is (TrainingStart.Grandmaster or TrainingStart.Current) && custom is null && string.IsNullOrWhiteSpace(strategyName))" @onclick="SaveAsync">Använd vid spelbordet</button>
                 </div>
                 <p role="status">@fileStatus</p>
             </section>
@@ -174,21 +230,29 @@
         ("opponent-sweep", "Undvik motståndarens tabbe", "opponent-sweep-help")
     ];
     private static readonly System.Globalization.NumberFormatInfo SwedishNumbers = new() { NumberDecimalSeparator = ",", PercentDecimalSeparator = "," };
-    private readonly List<(string Label, Evaluation Result)> rows = [];
+    private static readonly StrategyParameters ZeroWeights = new(0, 0, 0, 0, 0, 0, 0, 0) { OpponentSweep = 0 };
+    private static readonly TrainingStart[] StartingOptions = Enum.GetValues<TrainingStart>();
+    private readonly List<ResultRow> rows = [];
     private readonly HashSet<string> simulationSelection = [PlayerStrategies.Grandmaster, PlayerStrategies.Master];
     private IReadOnlyList<MatchStanding> simulationStandings = [];
     private StrategyParameters? custom;
     private TrainingBaseline? trainingBaseline;
+    private TrainingStart trainingStart;
     private int players = 2;
-    private int deals = 24;
+    private TrainingFormat trainingFormat;
+    private TrainingFormat resultFormat;
+    private int gamesPerSeat = 24;
     private int generations = 8;
     private int? seed;
-    private int simulationMatches = 100;
+    private TrainingFormat simulationFormat = TrainingFormat.Matches;
+    private TrainingFormat simulationResultFormat = TrainingFormat.Matches;
+    private int simulationGames = 100;
     private int? simulationSeed;
     private int? lastSimulationSeed;
     private int runSeed;
     private int workTotal;
     private int workCompleted;
+    private int bestGeneration;
     private bool running;
     private bool simulating;
     private bool stopRequested;
@@ -196,20 +260,40 @@
     private string fileStatus = "";
     private string strategyName = "";
 
-    private sealed record TrainingBaseline(int Players, StrategyParameters Parameters);
+    private enum TrainingStart { Grandmaster, Master, Beginner, Current, Zero }
+
+    private sealed record TrainingBaseline(string Name, int Players, StrategyParameters Parameters);
+    private sealed record ResultRow(string Label, Evaluation Result, int Generation = 0);
 
     private IEnumerable<string> SimulationStrategies => custom is null ? PlayerStrategies.BuiltInNames : PlayerStrategies.BuiltInNames.Append(PlayerStrategies.Trained);
-    private bool SimulationValid => simulationSelection.Count is >= 2 and <= 4 && simulationMatches is >= 1 and <= 100_000 && (simulationSeed is null or >= 0);
-    private StrategyParameters ActiveParameters => custom ?? PlayerStrategies.OptimizedFor(players);
-    private StrategyParameters NamedParameters => ActiveParameters with { Name = string.IsNullOrWhiteSpace(strategyName) ? null : strategyName.Trim() };
+    private bool SimulationValid => simulationSelection.Count is >= 2 and <= 4 && simulationGames is >= 1 and <= 100_000 && (simulationSeed is null or >= 0);
+    private StrategyParameters NamedParameters => SelectedStart.Parameters with { Name = string.IsNullOrWhiteSpace(strategyName) ? null : strategyName.Trim() };
+    private IEnumerable<TrainingStart> AvailableStarts => StartingOptions.Where(start => start is not TrainingStart.Current || custom is not null);
+    private (string Name, StrategyParameters Parameters) SelectedStart => GetStart(trainingStart);
+
+    private (string Name, StrategyParameters Parameters) GetStart(TrainingStart start) => start switch
+    {
+        TrainingStart.Master => (PlayerStrategies.Master, PlayerStrategies.Tactical),
+        TrainingStart.Beginner => (PlayerStrategies.Beginner, PlayerStrategies.Greedy),
+        TrainingStart.Current => ("Aktuella vikter", custom ?? PlayerStrategies.OptimizedFor(players)),
+        TrainingStart.Zero => ("Alla vikter 0", ZeroWeights),
+        _ => (PlayerStrategies.Grandmaster, PlayerStrategies.OptimizedFor(players))
+    };
 
     private void SetParameter(int index, double value)
     {
         if (value is >= 0 and <= 12)
         {
-            var values = ActiveParameters.Values();
+            var values = SelectedStart.Parameters.Values();
             values[index] = value;
+
+            if (trainingStart is not TrainingStart.Current)
+            {
+                trainingBaseline = null;
+            }
+
             custom = StrategyParameters.FromValues(values);
+            trainingStart = TrainingStart.Current;
         }
     }
 
@@ -228,6 +312,7 @@
             {
                 custom = StrategyFile.Read(saved);
                 strategyName = custom.Name ?? "";
+                trainingStart = TrainingStart.Current;
             }
             catch (Exception exception) when (exception is System.Text.Json.JsonException or FormatException)
             {
@@ -238,33 +323,34 @@
         StateHasChanged();
     }
 
-    private Task CompareAsync() => RunAsync(2, async () =>
+    private Task CompareAsync()
     {
-        var selected = custom ?? PlayerStrategies.OptimizedFor(players);
-        (string Name, IPlayerStrategy Opponent)[] comparisons =
-        [
-            (PlayerStrategies.Master, new WeightedStrategy(PlayerStrategies.Tactical)),
-            (PlayerStrategies.Beginner, new WeightedStrategy(PlayerStrategies.Greedy))
-        ];
+        var (candidateName, parameters) = SelectedStart;
+        var candidate = new WeightedStrategy(parameters);
+        var opponents = AvailableStarts.Where(start => start != trainingStart).Select(GetStart).ToArray();
 
-        foreach (var (name, opponent) in comparisons)
+        return RunAsync(opponents.Length, async () =>
         {
-            if (stopRequested)
+            foreach (var (name, weights) in opponents)
             {
-                return;
-            }
+                if (stopRequested)
+                {
+                    return;
+                }
 
-            status = $"Spelar mot {name}…";
-            await RefreshAsync();
-            rows.Add(($"Mot {name}", await StrategyTournament.EvaluateAsync(new WeightedStrategy(selected), opponent, players, deals, runSeed, RefreshAsync)));
-            workCompleted++;
-        }
-    });
+                status = $"Spelar mot {name}…";
+                await RefreshAsync();
+                rows.Add(new ResultRow($"{candidateName} mot {name}", await StrategyTournament.EvaluateAsync(candidate, new WeightedStrategy(weights), players, gamesPerSeat, runSeed, resultFormat, RefreshAsync)));
+                workCompleted++;
+            }
+        });
+    }
 
     private Task TrainAsync() => RunAsync(generations + 1, async () =>
     {
-        var optimizer = new GeneticOptimizer(players, deals, runSeed);
-        var baseline = new TrainingBaseline(players, optimizer.CurrentParameters);
+        var (name, parameters) = SelectedStart;
+        var optimizer = new GeneticOptimizer(players, gamesPerSeat, runSeed, parameters, resultFormat);
+        var baseline = new TrainingBaseline(name, players, optimizer.CurrentParameters);
 
         for (var generation = 1; generation <= generations; generation++)
         {
@@ -273,21 +359,25 @@
                 return;
             }
 
-            status = $"Tränar generation {generation} av {generations}…";
+            status = $"Tränar generation {generation} av {generations} mot {PlayerStrategies.Grandmaster}…";
             await RefreshAsync();
             var result = await optimizer.StepAsync(RefreshAsync);
-            custom = result.Parameters;
+            var best = optimizer.BestResult!;
+            custom = best.Parameters;
+            bestGeneration = best.Generation;
+            trainingStart = TrainingStart.Current;
             trainingBaseline = baseline;
-            rows.Insert(0, ($"Generation {generation}", result.Evaluation));
+            rows.Insert(0, new ResultRow($"Generation {generation}", result.Evaluation, generation));
             workCompleted++;
         }
 
-        if (stopRequested is false && custom is not null)
+        if (stopRequested is false && optimizer.BestResult is { } validated)
         {
-            status = "Validerar med nya givar…";
+            var sample = resultFormat is TrainingFormat.Matches ? "partier" : "givar";
+            status = $"Validerar mot {PlayerStrategies.Grandmaster} med nya {sample}…";
             await RefreshAsync();
-            var evaluation = await StrategyTournament.EvaluateAsync(new WeightedStrategy(custom), new WeightedStrategy(PlayerStrategies.Tactical), players, deals * 2, runSeed ^ 0x5EED, RefreshAsync);
-            rows.Insert(0, ("Validering", evaluation));
+            var evaluation = await optimizer.ValidateAsync(RefreshAsync);
+            rows.Insert(0, new ResultRow($"Validering mot {PlayerStrategies.Grandmaster} (gen. {validated.Generation})", evaluation));
             workCompleted++;
         }
     });
@@ -311,16 +401,18 @@
         var participants = names.Select(name => (PlayerStrategies.DisplayName(name, strategyName), PlayerStrategies.Create(name, names.Length, custom))).ToArray();
         simulating = true;
         simulationStandings = [];
-        await ExecuteAsync(simulationMatches, simulationSeed, async () =>
+        simulationResultFormat = simulationFormat;
+        var sample = simulationResultFormat is TrainingFormat.Deals ? "givar" : "partier";
+        await ExecuteAsync(simulationGames, simulationSeed, async () =>
         {
             lastSimulationSeed = runSeed;
-            status = "Simulerar partier…";
+            status = $"Simulerar {sample}…";
             await RefreshAsync();
-            await StrategyTournament.RunMatchesAsync(participants, simulationMatches, runSeed, async (completed, standings) =>
+            await StrategyTournament.RunTournamentAsync(participants, simulationGames, runSeed, simulationResultFormat, async (completed, standings) =>
             {
                 workCompleted = completed;
                 simulationStandings = standings;
-                status = $"{completed} av {simulationMatches} partier spelade.";
+                status = $"{completed} av {simulationGames} {sample} spelade.";
                 await RefreshAsync();
             });
         });
@@ -335,13 +427,16 @@
 
         simulating = false;
 
-        if (deals is < 4 or > 200 || generations is < 1 or > 30 || seed < 0)
+        if (gamesPerSeat is < 4 or > 200 || generations is < 1 or > 30 || seed < 0)
         {
-            status = "Ange 4–200 givar per plats och 1–30 generationer. Ett angivet slumpfrö måste vara minst 0.";
+            var sample = trainingFormat is TrainingFormat.Matches ? "partier" : "givar";
+            status = $"Ange 4–200 {sample} per plats och 1–30 generationer. Ett angivet slumpfrö måste vara minst 0.";
             return;
         }
 
         rows.Clear();
+        resultFormat = trainingFormat;
+        bestGeneration = 0;
         await ExecuteAsync(total, seed, run);
     }
 
@@ -400,7 +495,14 @@
         {
             var strategy = NamedParameters;
             await JavaScript.InvokeVoidAsync("byggkasino.save", "trained", StrategyFile.Write(strategy));
+
+            if (trainingStart is not TrainingStart.Current)
+            {
+                trainingBaseline = null;
+            }
+
             custom = strategy;
+            trainingStart = TrainingStart.Current;
             fileStatus = $"Sparad. Välj {PlayerStrategies.DisplayName(PlayerStrategies.Trained, strategy.Name)} för en dator vid spelbordet.";
         }
         catch (JSException)
@@ -417,6 +519,7 @@
             using var reader = new StreamReader(stream);
             custom = StrategyFile.Read(await reader.ReadToEndAsync());
             strategyName = custom.Name ?? "";
+            trainingStart = TrainingStart.Current;
             trainingBaseline = null;
             fileStatus = "Strategin har importerats.";
         }

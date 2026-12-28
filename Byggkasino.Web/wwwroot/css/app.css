@@ -37,6 +37,8 @@
 .lab-table th, .lab-table td { padding: 12px 8px; text-align: right; border-bottom: 1px solid var(--line); }
 .lab-table th:first-child, .lab-table td:first-child { text-align: left; }
 .lab-table th { color: var(--muted); }
+.lab-table .best-generation { background: #5ad4e612; }
+.best-generation-star { display: inline-block; margin-inline-start: 6px; color: #f5ca58; font-size: 12px; }
 .lab-status { display: flex; gap: 24px; align-items: center; padding: 16px 0; line-height: 1.6; }
 * { box-sizing: border-box; }
 body {
@@ -243,6 +245,12 @@ h1 { font-size: 24px; font-weight: 600; letter-spacing: -.5px; }
 @media (max-width: 1050px) {
   .app-shell { padding: 0 24px; }
   .game-layout { gap: 20px; grid-template-columns: minmax(0, 1fr) 280px; }
+}
+
+@media (width > 800px) {
+  .training-card { display: flex; flex-direction: column; contain: size; }
+  .training-card > :not(.lab-table) { flex-shrink: 0; }
+  .training-card > .lab-table { min-height: 0; max-height: none; overflow: auto; }
 }
 
 @media (max-width: 800px) {

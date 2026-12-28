@@ -2,18 +2,25 @@ using Byggkasino.Strategies;
 
 namespace Byggkasino.Training;
 
-public sealed record TrainingResult(int Generation, StrategyParameters Parameters, Evaluation Evaluation);
+public sealed record TrainingResult(int Generation, StrategyParameters Parameters, Evaluation Evaluation)
+{
+    internal (double WinRate, double Margin) Rank => (Evaluation.WinRate, Evaluation.AverageMargin);
+}
 
-public sealed class GeneticOptimizer(int players, int dealsPerSeat, int seed)
+public sealed class GeneticOptimizer(int players, int dealsPerSeat, int seed, StrategyParameters? start = null, TrainingFormat format = TrainingFormat.Deals)
 {
     private readonly Random random = new(seed);
-    private readonly IPlayerStrategy opponent = new WeightedStrategy(PlayerStrategies.Tactical);
-    private StrategyParameters champion = PlayerStrategies.OptimizedFor(players);
+    private readonly IPlayerStrategy opponent = PlayerStrategies.Create(PlayerStrategies.Grandmaster, players, null);
+    private StrategyParameters champion = start ?? PlayerStrategies.OptimizedFor(players);
     private int generation;
 
     public StrategyParameters CurrentParameters => champion;
+    public TrainingResult? BestResult { get; private set; }
 
     public TrainingResult Step() => StepAsync().GetAwaiter().GetResult();
+
+    public Task<Evaluation> ValidateAsync(Func<Task>? refresh = null) =>
+        StrategyTournament.EvaluateAsync(new WeightedStrategy(BestResult?.Parameters ?? champion), opponent, players, dealsPerSeat * 2, seed ^ 0x5EED, format, refresh);
 
     public async Task<TrainingResult> StepAsync(Func<Task>? refresh = null)
     {
@@ -24,14 +31,17 @@ public sealed class GeneticOptimizer(int players, int dealsPerSeat, int seed)
 
         foreach (var candidate in candidates)
         {
-            var evaluation = await StrategyTournament.EvaluateAsync(new WeightedStrategy(candidate), opponent, players, dealsPerSeat, evaluationSeed, refresh);
+            var evaluation = await StrategyTournament.EvaluateAsync(new WeightedStrategy(candidate), opponent, players, dealsPerSeat, evaluationSeed, format, refresh);
             results.Add(new TrainingResult(generation, candidate, evaluation));
         }
 
-        var best = results.OrderByDescending(result => result.Evaluation.WinRate)
-            .ThenByDescending(result => result.Evaluation.AverageMargin)
-            .First();
+        var best = results.MaxBy(result => result.Rank)!;
         champion = best.Parameters;
+
+        if (BestResult is null || best.Rank.CompareTo(BestResult.Rank) > 0)
+        {
+            BestResult = best;
+        }
 
         return best;
     }

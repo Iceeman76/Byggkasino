@@ -10,7 +10,7 @@ You need the .NET 11 SDK.
 dotnet run --project Byggkasino.Web
 ```
 
-Open the game table and choose the number of players and whether you want to play yourself. Choose **Stormästare**, **Mästare**, or **Nybörjare** for each computer player. Choose **Långsam**, **Normal**, or **Snabb** to set the pace of dealing and computer moves. The browser remembers your choice. [Local game table](http://localhost:5177)
+Open the game table and choose the number of players and whether you want to play yourself. Choose **Stormästare**, **Mästare**, **Nybörjare**, or **Fuskare** for each computer player. Choose **Långsam**, **Normal**, **Snabb**, or **Direkt** to set the pace of dealing and computer moves. **Direkt** skips the deal animation and computer move previews. The browser remembers your choice. [Local game table](http://localhost:5177)
 
 The interface is in Swedish. Select a hand card and the table cards or builds you want to use, or drag the hand card onto the table. Double-click a hand card to capture with it or choose between its possible captures. When that card has no legal capture, double-click or use the empty slot to lay it out. Select **?** beside **Handen** to see a suggested move from **Stormästare**. **Ångra drag** undoes your latest move and any computer responses before the next deal starts.
 
@@ -75,11 +75,11 @@ Score each deal in full. The sole leader wins once they have at least 16 points.
 
 ## Strategy lab and simulator
 
-Open **Strategilabb** to run a tournament between two to four selected strategies. Every strategy plays in every match to 16 points, with seats shuffled before each match. The standings show wins, win share, and average points. Enter a random seed to repeat a run.
+Open **Strategilabb** to run a tournament between two to four selected strategies. Choose individual deals or full matches to 16 points. All selected strategies play together with shuffled seats. Tied leaders split the win in a single deal. Enter a random seed to repeat a run.
 
-The strategy lab also compares and trains strategies on individual deals. The optimizer varies nine weights and validates the result on a separate set of deals. You can adjust how strongly the computer avoids leaving a sweep, import or export strategy JSON, and save a strategy for use at the game table.
+The strategy lab compares and trains strategies on individual deals or full matches to 16 points. Choose starting weights from **Stormästare**, **Mästare**, **Nybörjare**, the current weights, or all zeros. The optimizer varies nine weights against **Stormästare**. It keeps the best-scoring generation as the trained strategy and validates it in the chosen format on a separate set with twice as many games per seat. You can adjust how strongly the computer avoids leaving a sweep, import or export strategy JSON, and save a strategy for use at the game table.
 
-Every strategy uses visible cards, its own hand, and cover values opponents have revealed by building to estimate capture and sweep risks. It remembers those cover values after a build leaves the table and accounts for them when estimating which unseen cards can be in the next player's hand or still in the deck. The computer limits its candidate search on unusually large tables. The rules engine checks manual moves against the full table.
+Regular strategies use visible cards, their own hand, and cover values opponents have revealed by building to estimate capture and sweep risks. They remember those cover values after a build leaves the table and account for them when estimating which unseen cards can be in the next player's hand or still in the deck. **Fuskare** sees opponents' current hands and searches legal moves through the current packet. It uses actual scores at the end of the deal and estimates the position when cards remain to be dealt. It keeps the result from the deepest completed search within a node budget. The computer limits its candidate search on unusually large tables. The rules engine checks manual moves against the full table.
 
 | Project | Contents |
 | --- | --- |
@@ -91,6 +91,7 @@ Every strategy uses visible cards, its own hand, and cover values opponents have
 ```powershell
 dotnet test Byggkasino.slnx -c Release
 dotnet run --project Simulator -c Release -- compare 2 200 42
+dotnet run --project Simulator -c Release -- cheater 2 500 42
 dotnet run --project Simulator -c Release -- train 4 120 42 12 evolved-strategy.json
 dotnet run --project Simulator -c Release -- benchmark 3 400 42
 ```

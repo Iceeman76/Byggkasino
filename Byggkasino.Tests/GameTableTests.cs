@@ -819,7 +819,7 @@ public sealed class GameTableTests
         context.JSInterop.Setup<string?>("byggkasino.get", "trained").SetResult(json);
         var table = context.Render<GameTable>();
 
-        Assert.That(table.FindAll("#strategy-1 option").Select(option => option.TextContent), Is.EqualTo(new[] { "Stormästare", "Mästare", "Nybörjare", "Tränad" }));
+        Assert.That(table.FindAll("#strategy-1 option").Select(option => option.TextContent), Is.EqualTo(new[] { "Stormästare", "Mästare", "Nybörjare", "Fuskare", "Tränad" }));
     }
 
     [Test]
@@ -832,10 +832,12 @@ public sealed class GameTableTests
         lab.Find("#training-seed").Change("202");
         lab.Find("#training-generations").Change("1");
         lab.Find("#card-weight").Change("12");
+        lab.Find("#training-start").Change("Grandmaster");
         Assert.That(lab.FindAll(".before-weight"), Is.Empty);
 
         await lab.FindAll(".lab-actions button").Single(button => button.TextContent == "Träna strategi").ClickAsync(new MouseEventArgs());
 
+        Assert.That(lab.Find(".lab-grid .lab-table tbody th").TextContent, Is.EqualTo("Validering mot Stormästare (gen. 1)"));
         Assert.That(lab.Find(".parameter-list thead").TextContent, Does.Contain("Före träning").And.Contain("Aktuellt"));
         var numbers = new System.Globalization.NumberFormatInfo { NumberDecimalSeparator = "," };
         var startingWeights = PlayerStrategies.OptimizedFor(3).Values().Select(value => value.ToString("R", numbers));
@@ -849,6 +851,160 @@ public sealed class GameTableTests
         Assert.That(lab.FindAll(".before-weight").Select(cell => cell.GetAttribute("title")), Is.EqualTo(startingWeights));
         Assert.That(lab.Find(".parameter-list").ParentElement!.TextContent, Does.Contain("Stormästare för 3 spelare"));
         Assert.That(lab.Find("#card-weight").GetAttribute("value"), Is.EqualTo("11.5"));
+    }
+
+    [Test]
+    public async Task StrategyLabUsesAndValidatesTheHighlightedGeneration()
+    {
+        using var context = CreateContext();
+        var lab = context.Render<StrategyLab>();
+        lab.Find("#training-deals").Change("4");
+        lab.Find("#training-seed").Change("202");
+        lab.Find("#training-generations").Change("3");
+        var optimizer = new GeneticOptimizer(2, 4, 202);
+        var generations = Enumerable.Range(1, 3).Select(_ => optimizer.Step()).ToArray();
+        var expected = generations
+            .OrderByDescending(result => result.Evaluation.WinRate)
+            .ThenByDescending(result => result.Evaluation.AverageMargin)
+            .First();
+        Assert.That(expected.Parameters, Is.Not.EqualTo(generations[^1].Parameters));
+
+        await lab.FindAll(".lab-actions button").Single(button => button.TextContent == "Träna strategi").ClickAsync(new MouseEventArgs());
+
+        var marked = lab.FindAll(".lab-grid .lab-table .best-generation");
+        Assert.That(marked, Has.Count.EqualTo(1));
+        Assert.That(marked[0].QuerySelector("th")?.TextContent, Does.Contain($"Generation {expected.Generation}"));
+        var star = marked[0].QuerySelector(".best-generation-star");
+        Assert.That(star?.TextContent, Is.EqualTo("★"));
+        Assert.That(star?.GetAttribute("aria-label"), Is.EqualTo("Bäst hittills"));
+        var numbers = new System.Globalization.NumberFormatInfo { PercentDecimalSeparator = "," };
+        Assert.That(lab.FindAll(".lab-grid .lab-table thead th")[4].TextContent, Is.EqualTo("Vinstandel"));
+        Assert.That(marked[0].QuerySelectorAll("td")[3].TextContent, Is.EqualTo(expected.Evaluation.WinRate.ToString("P1", numbers)));
+
+        var validation = lab.Find(".lab-grid .lab-table tbody tr");
+        var grandmaster = PlayerStrategies.Create(PlayerStrategies.Grandmaster, 2, null);
+        var expectedValidation = StrategyTournament.Evaluate(new WeightedStrategy(expected.Parameters), grandmaster, 2, 8, 202 ^ 0x5EED);
+        Assert.That(validation.QuerySelector("th")?.TextContent, Is.EqualTo($"Validering mot Stormästare (gen. {expected.Generation})"));
+        Assert.That(validation.QuerySelectorAll("td")[3].TextContent, Is.EqualTo(expectedValidation.WinRate.ToString("P1", numbers)));
+        Assert.That(lab.FindAll(".parameter-list input").Select(input => double.Parse(input.GetAttribute("value")!, System.Globalization.CultureInfo.InvariantCulture)), Is.EqualTo(expected.Parameters.Values()));
+
+        await lab.FindAll(".parameter-actions button").Single(button => button.TextContent == "Exportera JSON").ClickAsync(new MouseEventArgs());
+
+        var exported = context.JSInterop.Invocations.Single(call => call.Identifier == "byggkasino.download").Arguments[1];
+        Assert.That(StrategyFile.Read((string)exported!), Is.EqualTo(expected.Parameters));
+    }
+
+    [Test]
+    public async Task StrategyLabTrainsAndValidatesOnFullMatchesWhenSelected()
+    {
+        using var context = CreateContext();
+        var lab = context.Render<StrategyLab>();
+        lab.Find("#training-format").Change("Matches");
+        lab.Find("#training-deals").Change("4");
+        lab.Find("#training-seed").Change("202");
+        lab.Find("#training-generations").Change("1");
+        Assert.That(lab.Find("#training-deals").ParentElement!.TextContent.Trim(), Is.EqualTo("Partier per plats"));
+
+        await lab.FindAll(".lab-actions button").Single(button => button.TextContent == "Träna strategi").ClickAsync(new MouseEventArgs());
+
+        var table = lab.Find(".lab-grid .lab-table");
+        Assert.That(table.QuerySelector("thead")?.TextContent, Does.Contain("Partier").And.Contain("Poäng/parti"));
+        var rows = table.QuerySelectorAll("tbody tr");
+        Assert.That(rows.Select(row => row.QuerySelectorAll("td")[2].TextContent), Is.EqualTo(new[] { "16", "8" }));
+        Assert.That(rows.Select(row => row.QuerySelectorAll("td")[1].TextContent), Is.EqualTo(new[] { "0", "0" }));
+        lab.Find("#training-format").Change("Deals");
+        Assert.That(lab.Find(".lab-grid .lab-table thead").TextContent, Does.Contain("Poäng/parti"));
+    }
+
+    [Test]
+    public void StrategyLabShowsTheSelectedWeightsAndKeepsEditsWhenSwitching()
+    {
+        using var context = CreateContext();
+        var lab = context.Render<StrategyLab>();
+        lab.Find("#training-players").Change("3");
+        Assert.That(DisplayedWeights(), Is.EqualTo(PlayerStrategies.OptimizedFor(3).Values()));
+
+        lab.Find("#training-start").Change("Master");
+        Assert.That(DisplayedWeights(), Is.EqualTo(PlayerStrategies.Tactical.Values()));
+        lab.Find("#training-start").Change("Beginner");
+        Assert.That(DisplayedWeights(), Is.EqualTo(PlayerStrategies.Greedy.Values()));
+        lab.Find("#training-start").Change("Zero");
+        Assert.That(DisplayedWeights(), Is.EqualTo(new double[9]));
+
+        lab.Find("#card-weight").Change("0.25");
+        var edited = new double[] { 0.25, 0, 0, 0, 0, 0, 0, 0, 0 };
+        Assert.That(DisplayedWeights(), Is.EqualTo(edited));
+        lab.Find("#training-start").Change("Zero");
+        Assert.That(DisplayedWeights(), Is.EqualTo(new double[9]));
+        lab.Find("#training-start").Change("Current");
+        Assert.That(DisplayedWeights(), Is.EqualTo(edited));
+
+        double[] DisplayedWeights() => lab.FindAll(".parameter-list input")
+            .Select(input => double.Parse(input.GetAttribute("value")!, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+    }
+
+    [TestCase("Master")]
+    [TestCase("Beginner")]
+    [TestCase("Current")]
+    [TestCase("Zero")]
+    public async Task StrategyLabTrainsFromTheSelectedStartingWeights(string start)
+    {
+        using var context = CreateContext();
+        var lab = context.Render<StrategyLab>();
+        lab.Find("#training-deals").Change("4");
+        lab.Find("#training-seed").Change("202");
+        lab.Find("#training-generations").Change("1");
+        lab.Find("#card-weight").Change("12");
+        lab.Find("#training-start").Change(start);
+        var parameters = start switch
+        {
+            "Master" => PlayerStrategies.Tactical,
+            "Beginner" => PlayerStrategies.Greedy,
+            "Current" => PlayerStrategies.OptimizedFor(2) with { Card = 12 },
+            _ => StrategyParameters.FromValues(new double[9])
+        };
+
+        await lab.FindAll(".lab-actions button").Single(button => button.TextContent == "Träna strategi").ClickAsync(new MouseEventArgs());
+
+        var numbers = new System.Globalization.NumberFormatInfo { NumberDecimalSeparator = "," };
+        Assert.That(lab.FindAll(".before-weight").Select(cell => cell.GetAttribute("title")), Is.EqualTo(parameters.Values().Select(value => value.ToString("R", numbers))));
+        var trained = new GeneticOptimizer(2, 4, 202, parameters).Step().Parameters.Values();
+        Assert.That(lab.FindAll(".parameter-list input").Select(input => double.Parse(input.GetAttribute("value")!, System.Globalization.CultureInfo.InvariantCulture)), Is.EqualTo(trained));
+    }
+
+    [Test]
+    public async Task StrategyLabComparesZeroWeightsWhenSelectedEvenWithAnEditedStrategy()
+    {
+        using var context = CreateContext();
+        var lab = context.Render<StrategyLab>();
+        lab.Find("#training-deals").Change("24");
+        lab.Find("#training-seed").Change("42");
+        lab.Find("#card-weight").Change("12");
+        lab.Find("#training-start").Change("Zero");
+
+        await lab.FindAll(".lab-actions button").Single(button => button.TextContent == "Jämför strategier").ClickAsync(new MouseEventArgs());
+
+        var zero = new WeightedStrategy(StrategyParameters.FromValues(new double[9]));
+        var grandmaster = PlayerStrategies.OptimizedFor(2);
+        StrategyParameters[] opponents = [grandmaster, PlayerStrategies.Tactical, PlayerStrategies.Greedy, grandmaster with { Card = 12 }];
+        var expected = opponents.Select(parameters => StrategyTournament.Evaluate(zero, new WeightedStrategy(parameters), 2, 24, 42));
+        var rows = lab.FindAll(".lab-grid .lab-table tbody tr");
+        Assert.That(rows.Select(row => row.QuerySelector("th")?.TextContent), Is.EqualTo(new[] { "Alla vikter 0 mot Stormästare", "Alla vikter 0 mot Mästare", "Alla vikter 0 mot Nybörjare", "Alla vikter 0 mot Aktuella vikter" }));
+        Assert.That(rows.Select(row => row.QuerySelectorAll("td").Take(3).Select(cell => cell.TextContent)), Is.EqualTo(expected.Select(result => new[] { result.Wins.ToString(), result.Ties.ToString(), result.Deals.ToString() })));
+    }
+
+    [Test]
+    public async Task StrategyLabComparesAgainstEveryOtherOptionWithoutAnEditedStrategy()
+    {
+        using var context = CreateContext();
+        var lab = context.Render<StrategyLab>();
+        lab.Find("#training-deals").Change("4");
+        lab.Find("#training-seed").Change("42");
+
+        await lab.FindAll(".lab-actions button").Single(button => button.TextContent == "Jämför strategier").ClickAsync(new MouseEventArgs());
+
+        var labels = lab.FindAll(".lab-grid .lab-table tbody th").Select(cell => cell.TextContent);
+        Assert.That(labels, Is.EqualTo(new[] { "Stormästare mot Mästare", "Stormästare mot Nybörjare", "Stormästare mot Alla vikter 0" }));
     }
 
     [TestCase(2)]
@@ -916,19 +1072,29 @@ public sealed class GameTableTests
         Assert.That(table.FindAll(".opponent-name input").Select(input => input.GetAttribute("placeholder")), Is.EqualTo(new[] { "Ben", "Mary", "Joe", "Alex" }));
     }
 
-    [Test]
-    public async Task StrategyLabSimulatesAllSelectedStrategiesInTheSameTournament()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task StrategyLabSimulatesAllSelectedStrategiesInTheSameTournament(bool singleDeals)
     {
         using var context = CreateContext();
         var lab = context.Render<StrategyLab>();
         lab.Find(".strategy-choices input[value='Nybörjare']").Change(true);
+        lab.Find(".strategy-choices input[value='Fuskare']").Change(true);
+        if (singleDeals)
+        {
+            lab.Find("#simulation-format").Change("Deals");
+        }
+
         lab.Find("#simulation-matches").Change("1");
         lab.Find("#simulation-seed").Change("615");
 
         await lab.Find("#simulate").ClickAsync(new MouseEventArgs());
 
-        Assert.That(lab.FindAll(".strategy-choices input").Select(input => input.GetAttribute("value")), Is.EqualTo(new[] { "Stormästare", "Mästare", "Nybörjare" }));
-        Assert.That(lab.FindAll(".strategy-tournament tbody th").Select(cell => cell.TextContent), Is.EquivalentTo(new[] { "Stormästare", "Mästare", "Nybörjare" }));
+        Assert.That(lab.FindAll(".strategy-choices input").Select(input => input.GetAttribute("value")), Is.EqualTo(new[] { "Stormästare", "Mästare", "Nybörjare", "Fuskare" }));
+        Assert.That(lab.FindAll(".strategy-tournament tbody th").Select(cell => cell.TextContent), Is.EquivalentTo(new[] { "Stormästare", "Mästare", "Nybörjare", "Fuskare" }));
+        var resultHeading = lab.Find(".strategy-tournament thead").TextContent;
+        Assert.That(resultHeading, Does.Contain(singleDeals ? "Poäng/giv" : "Poäng/parti"));
+        Assert.That(resultHeading.Contains("Lika"), Is.EqualTo(singleDeals));
         Assert.That(lab.Find(".strategy-tournament").TextContent, Does.Contain("Slumpfrö 615").And.Contain("Klart."));
     }
 
@@ -939,13 +1105,14 @@ public sealed class GameTableTests
         var table = context.Render<GameTable>();
         var controls = table.Find(".speed-control");
 
-        Assert.That(controls.QuerySelectorAll("label").Select(label => label.TextContent.Trim()), Is.EqualTo(new[] { "Långsam", "Normal", "Snabb" }));
+        Assert.That(controls.QuerySelectorAll("label").Select(label => label.TextContent.Trim()), Is.EqualTo(new[] { "Långsam", "Normal", "Snabb", "Direkt" }));
         Assert.That(controls.QuerySelector("input[checked]")?.GetAttribute("value"), Is.EqualTo("Normal"));
     }
 
     [TestCase("Slow")]
     [TestCase("Normal")]
     [TestCase("Fast")]
+    [TestCase("Direct")]
     public async Task GameSpeedIsSavedAndUsedAfterReopeningTheTable(string speed)
     {
         using var context = CreateContext();
@@ -960,6 +1127,20 @@ public sealed class GameTableTests
         Assert.That(restoredTable.Find(".speed-control input[checked]").GetAttribute("value"), Is.EqualTo(speed));
         await StartPlayingAsync(restoredTable);
         Assert.That(reopened.JSInterop.Invocations.Single(call => call.Identifier == "byggkasino.deal").Arguments[1], Is.EqualTo(speed));
+    }
+
+    [Test]
+    public async Task DirectSpeedFinishesAComputerOnlyDealWithoutWaitingForPreviews()
+    {
+        using var context = CreateContext(new Random(1453));
+        var table = context.Render<GameTable>();
+        table.Find("#human-count").Change("0");
+        table.Find(".speed-control input[value='Direct']").Change("Direct");
+
+        await StartPlayingAsync(table).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.That(table.FindAll(".computer-move"), Has.Count.EqualTo(2));
+        Assert.That(table.FindAll(".board .computer-played-card"), Is.Empty);
     }
 
     [Test]
