@@ -240,14 +240,22 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
                 yield return new Move(card, MoveKind.Trail);
             }
 
-            foreach (var value in hand.Where(other => other != card).Select(other => other.HandValue).Concat(PartnerValues()).Distinct())
+            foreach (var move in BuildMoves(card))
             {
-                foreach (var selection in BuildSelections(card, value))
+                yield return move;
+            }
+        }
+    }
+
+    internal IEnumerable<Move> BuildMoves(Card card)
+    {
+        foreach (var value in hand.Where(other => other != card).Select(other => other.HandValue).Concat(PartnerValues()).Distinct())
+        {
+            foreach (var selection in BuildSelections(card, value))
+            {
+                if (KeepsCommitments(card, selection))
                 {
-                    if (KeepsCommitments(card, selection))
-                    {
-                        yield return new Move(card, MoveKind.Build, selection, value);
-                    }
+                    yield return new Move(card, MoveKind.Build, selection, value);
                 }
             }
         }

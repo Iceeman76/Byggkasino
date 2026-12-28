@@ -427,7 +427,7 @@
                         {
                             var seat = index;
                             <div class="opponent-setting">
-                                <div class="opponent-name"><label for="seat-@seat">@(seat < HumanCount ? $"Spelare {seat + 1}" : $"Namn för {DefaultName(seat)}")</label><input id="seat-@seat" type="text" maxlength="24" @bind="preferences[seat]" placeholder="@DefaultName(seat)" /></div>
+                                <div class="opponent-name"><label for="seat-@seat">@(seat < HumanCount ? $"Spelare {seat + 1}" : $"Datorspelare {seat - HumanCount + 1}")</label><input id="seat-@seat" type="text" maxlength="24" @bind="preferences[seat]" placeholder="@DefaultName(seat)" /></div>
                                 @if (seat >= HumanCount)
                                 {
                                     <div><label for="strategy-@seat">Strategi</label>

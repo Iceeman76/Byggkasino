@@ -1065,11 +1065,13 @@ public sealed class GameTableTests
 
         Assert.That(table.FindAll(".score-name strong").Select(name => name.TextContent), Is.EqualTo(new[] { "Du", "Kim", "Mary", "Joe" }));
         Assert.That(table.FindAll(".opponent-name input").Select(input => input.GetAttribute("placeholder")), Is.EqualTo(new[] { "Du", "Ben", "Mary", "Joe" }));
+        Assert.That(table.FindAll(".opponent-name label").Select(label => label.TextContent), Is.EqualTo(new[] { "Spelare 1", "Datorspelare 1", "Datorspelare 2", "Datorspelare 3" }));
 
         table.Find("#human-count").Change("0");
 
         Assert.That(table.FindAll(".score-name strong").Select(name => name.TextContent), Is.EqualTo(new[] { "Ben", "Kim", "Joe", "Alex" }));
         Assert.That(table.FindAll(".opponent-name input").Select(input => input.GetAttribute("placeholder")), Is.EqualTo(new[] { "Ben", "Mary", "Joe", "Alex" }));
+        Assert.That(table.FindAll(".opponent-name label").Select(label => label.TextContent), Is.EqualTo(new[] { "Datorspelare 1", "Datorspelare 2", "Datorspelare 3", "Datorspelare 4" }));
     }
 
     [TestCase(false)]
@@ -1324,6 +1326,34 @@ public sealed class GameTableTests
         await DropOnEntryAsync(table, table.Find(".hand-zone [aria-label='Hjärter 4']"), table.Find(".board [aria-label='Ruter 6']"));
 
         Assert.That(table.Find(".history-list").TextContent, Does.Contain("Du byggde till 10"));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task CompetitionCompletesDroppedBuildsWithTheRequiredTableCards(bool hasAlternative)
+    {
+        Card[] opening =
+        [
+            new(Suit.Hearts, 4), new(Suit.Clubs, 12), new(Suit.Hearts, 5), new(Suit.Spades, 5),
+            new(Suit.Diamonds, 3), new(Suit.Diamonds, 2), new(Suit.Hearts, 2), new(Suit.Hearts, 3),
+            new(Suit.Clubs, 5), new(Suit.Diamonds, 5), new(Suit.Spades, 3), hasAlternative ? new(Suit.Clubs, 3) : new(Suit.Diamonds, 13)
+        ];
+        using var context = CreateContext(new OpeningDeckRandom(opening), _ => new OpeningDraw(1, [[new(0, new Card(Suit.Clubs, 2)), new(1, new Card(Suit.Clubs, 1))]]));
+        var table = context.Render<GameTable>();
+        table.Find(".speed-control input[value='Direct']").Change("Direct");
+        await StartPlayingAsync(table);
+
+        await DropOnEntryAsync(table, table.Find(".hand-zone [aria-label='Hjärter 4']"), table.Find(".board [aria-label='Ruter 3']"));
+
+        if (hasAlternative)
+        {
+            Assert.That(table.Find(".history-list").TextContent, Does.Not.Contain("Du byggde"));
+            var alternatives = table.FindAll(".action-panel button").Where(button => button.TextContent.Contains("Bygg till 12 inklusive")).ToArray();
+            Assert.That(alternatives, Has.Length.EqualTo(2));
+            await alternatives[0].ClickAsync(new MouseEventArgs());
+        }
+
+        Assert.That(table.Find(".history-list").TextContent, Does.Contain("Du byggde till 12 med 3♦ 2♦ 3♠ 4♥"));
     }
 
     [TestCase(false)]

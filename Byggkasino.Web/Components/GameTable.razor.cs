@@ -84,8 +84,8 @@ public sealed partial class GameTable : IDisposable
     private IEnumerable<Move> CardMoves => handCard is { } card ? match!.Deal.MoveCandidates.Where(move => move.Card == card) : [];
     private IEnumerable<Move> MatchingMoves => handCard is { } card ? match!.Deal.MatchingMoves(card, selection).OrderBy(move => move.Kind).ThenBy(move => move.BuildValue) : [];
     private IEnumerable<Move> CaptureExtensions => CardMoves.Where(move => move.Kind is MoveKind.Capture && move.Selection != selection && (move.Selection & selection) == selection);
-    private IEnumerable<Move> AdditionalMoves => ShowHints is false ? [] : offeredMoves.Length > 0 ? offeredMoves
-        : selection is not 0 && handCard is { } card ? MovesAddingOneEntry(card).Where(move => move.Kind is MoveKind.Capture).Concat(CaptureExtensions).Distinct()
+    private IEnumerable<Move> AdditionalMoves => offeredMoves.Length > 0 ? offeredMoves
+        : ShowHints && selection is not 0 && handCard is { } card ? MovesAddingOneEntry(card).Where(move => move.Kind is MoveKind.Capture).Concat(CaptureExtensions).Distinct()
         : [];
     private bool CanTrail => handCard is { } card && CanLayOut(card);
     private bool CanLayOut(Card card) => CanChoose && match!.Deal.MatchingMoves(card, 0).Any();
@@ -384,6 +384,13 @@ public sealed partial class GameTable : IDisposable
 
         if (ShowHints is false)
         {
+            if (moves.Length == 0)
+            {
+                offeredMoves = deal.BuildCompletions(card, selection).OrderBy(move => move.BuildValue).ThenBy(move => move.Selection).ToArray();
+
+                return offeredMoves.Length == 1 ? PlayHumanAsync(offeredMoves[0]) : Task.CompletedTask;
+            }
+
             return moves.Length == 1 ? PlayHumanAsync(moves[0]) : Task.CompletedTask;
         }
 

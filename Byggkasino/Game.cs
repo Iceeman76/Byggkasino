@@ -82,6 +82,9 @@ public sealed class Game
     public IReadOnlyList<Move> MoveCandidates => moveCandidates ??= Finished ? [] : Array.AsReadOnly(Rules().CandidateMoves().ToArray());
 
     public IEnumerable<Move> MatchingMoves(Card card, ulong selection) => Finished ? [] : Rules().MatchingMoves(card, selection);
+    public IEnumerable<Move> BuildCompletions(Card card, ulong selection) => Finished || Hand(CurrentPlayer).Contains(card) is false
+        ? []
+        : Rules().BuildMoves(card).Where(move => move.Selection != selection && (move.Selection & selection) == selection).DistinctBy(MoveOutcome);
     public bool CaptureNeedsMoreCards(Card card, ulong selection) => Finished is false && Rules().CaptureNeedsMoreCards(card, selection);
     public bool IsOnlyLegalMove(Move move) => MoveCandidates is [var candidate] && candidate == move && Rules().LegalMoves().All(legalMove => legalMove == move);
     public TableEntry PreviewBuild(Move move) => Rules().CreateBuild(IncludeCoveredBuilds(move));
