@@ -1,3 +1,7 @@
+<div align="center">
+  <img src="assets/byggkasino-social-preview.png" alt="Byggkasino logo with the two of spades and ten of diamonds" width="1040" />
+</div>
+
 # Byggkasino
 
 Byggkasino is a Swedish fishing card game for two to four players. Capture cards, build combinations for later turns, and compete individually in a match to 16 points. Play against the computer or let the computer players play the entire match.
