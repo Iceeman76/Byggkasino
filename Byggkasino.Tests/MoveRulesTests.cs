@@ -57,21 +57,36 @@ public sealed class MoveRulesTests
     }
 
     [Test]
-    public void CompoundBuildsCannotBeCombinedWithLooseCardsInOneCaptureGroup()
+    public void KingCanCaptureADoubleFourAndALooseFive()
     {
-        var storan = new Card(Suit.Diamonds, 10);
-        var doubleTwo = new TableEntry([new(Suit.Clubs, 2), new(Suit.Hearts, 2)], 2, 2, 1, 1);
-        var storanRules = new MoveRules([Loose(12), doubleTwo], [storan], 0, false);
+        var king = new Card(Suit.Clubs, 13);
+        var doubleFour = new TableEntry([new(Suit.Clubs, 4), new(Suit.Hearts, 4)], 4, 2, 1, 1);
+        var rules = new MoveRules([doubleFour, Loose(5)], [king], 0, false);
+        var capture = new Move(king, MoveKind.Capture, 0b11);
+        var partialBuild = new MoveRules([doubleFour, Loose(9)], [king], 0, false);
 
-        Assert.That(storanRules.MatchingMoves(storan, 0b11), Is.Empty);
-        Assert.That(storanRules.CandidateMoves(), Is.EqualTo(new[] { new Move(storan, MoveKind.Trail) }));
+        Assert.That(rules.MatchingMoves(king, capture.Selection), Is.EqualTo(new[] { capture }));
+        Assert.That(rules.CandidateMoves(), Is.EqualTo(new[] { capture }));
+        Assert.That(rules.MatchingMoves(king, 0b01), Is.Empty);
+        Assert.That(partialBuild.MatchingMoves(king, 0b11), Is.Empty);
+        Assert.That(partialBuild.CandidateMoves(), Is.EqualTo(new[] { new Move(king, MoveKind.Trail) }));
+    }
 
-        var ace = new Card(Suit.Spades, 1);
-        var doubleSix = new TableEntry([new(Suit.Clubs, 6), new(Suit.Diamonds, 6)], 6, 2, 1, 1);
-        var aceRules = new MoveRules([doubleSix, Loose(2)], [ace], 0, false);
+    [Test]
+    public void RaisingADoubleFourNeedsOneTwoForEachPart()
+    {
+        var played = new Card(Suit.Hearts, 2);
+        var doubleFour = new TableEntry([new(Suit.Clubs, 4), new(Suit.Hearts, 4)], 4, 2, 1, 1);
+        Card[] hand = [played, new(Suit.Hearts, 6), new(Suit.Clubs, 10)];
+        var withoutLooseTwo = new MoveRules([doubleFour], hand, 0, false);
+        var withLooseTwo = new MoveRules([doubleFour, Loose(2)], hand, 0, false);
+        var raise = new Move(played, MoveKind.Build, 0b11, 6);
 
-        Assert.That(aceRules.MatchingMoves(ace, 0b11), Is.Empty);
-        Assert.That(aceRules.CandidateMoves(), Is.EqualTo(new[] { new Move(ace, MoveKind.Trail) }));
+        Assert.That(withoutLooseTwo.MatchingMoves(played, 0b01), Is.Empty);
+        Assert.That(withoutLooseTwo.CandidateMoves().Where(move => move.Card == played && move.Kind is MoveKind.Build), Is.Empty);
+        Assert.That(withLooseTwo.MatchingMoves(played, 0b01), Is.Empty);
+        Assert.That(withLooseTwo.MatchingMoves(played, 0b11), Is.EqualTo(new[] { raise }));
+        Assert.That(withLooseTwo.CandidateMoves().Where(move => move.Card == played && move.Kind is MoveKind.Build), Is.EqualTo(new[] { raise }));
     }
 
     [Test]

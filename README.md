@@ -41,8 +41,8 @@ Play exactly one card from your hand. You may capture or make a legal build. You
 #### Capture
 
 - When capturing, take every group you can add to the capture. A seven must take both a loose seven and a separate three plus four if both are on the table. If groups overlap, choose between them. Each table card can belong to only one group.
-- Loose cards and simple builds can belong to the same capture group. A jack can take a seven build and a four build together, or an eight build and a loose three.
-- A build with several parts forms its own capture group. A hand card must match either the value of one part or the total value of the build. For example, a six or a queen can capture **2 × 6**.
+- Loose cards and builds can belong to the same capture group. A king can take **2 × 4** and a loose five together. The whole build counts as eight in the combination.
+- A build with several parts can also be taken on its own by matching one part or the total. For example, a six or a queen can capture **2 × 6**. A capture always takes the entire build.
 - Put the played card and everything it captured in your own pile.
 
 #### Build

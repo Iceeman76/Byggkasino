@@ -82,7 +82,7 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
             return CanPartition(free, value);
         }
 
-        return incomplete.All(entry => entry.Parts is 1) && CanPartition([.. free, .. incomplete.Select(entry => entry.Value)], value);
+        return CanPartition([.. free, .. incomplete.Select(entry => entry.TotalValue)], value);
     }
 
     private static bool CanRaise(TableEntry build, int[] free, int playedValue, int target)
@@ -344,7 +344,7 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
             {
                 matchingBuilds |= 1UL << index;
             }
-            else if (entry.Parts is 1 && entry.Value < value)
+            else if (entry.IsBuild && entry.TotalValue < value)
             {
                 includeBuilds = true;
             }
@@ -510,9 +510,9 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
             {
                 var entry = table[index];
 
-                if (entry.Value <= remaining && (entry.IsBuild is false || (includeBuilds && entry.Parts is 1 && entry.Value < value)))
+                if (entry.TotalValue <= remaining && (entry.IsBuild is false || includeBuilds && entry.TotalValue < value))
                 {
-                    Search(index + 1, remaining - entry.Value, selection | (1UL << index));
+                    Search(index + 1, remaining - entry.TotalValue, selection | (1UL << index));
                 }
             }
         }

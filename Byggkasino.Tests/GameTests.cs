@@ -19,6 +19,29 @@ public sealed class GameTests
     }
 
     [Test]
+    public void KingTakesAllCardsFromTheOpponentsDoubleFourAndLooseFive()
+    {
+        var ace = new Card(Suit.Hearts, 1);
+        var king = new Card(Suit.Clubs, 13);
+        var three = new Card(Suit.Diamonds, 3);
+        var four = new Card(Suit.Diamonds, 4);
+        var five = new Card(Suit.Diamonds, 5);
+        Card[] opening =
+        [
+            ace, new(Suit.Clubs, 4), king, new(Suit.Clubs, 6), three, four,
+            new(Suit.Hearts, 2), new(Suit.Hearts, 3), new(Suit.Hearts, 7), new(Suit.Hearts, 8), five, new(Suit.Diamonds, 11)
+        ];
+        var game = new Game(2, 1, new OpeningDeckRandom(opening));
+        game.Play(new Move(ace, MoveKind.Build, 0b0011, 4));
+        var capture = new Move(king, MoveKind.Capture, 0b0101);
+
+        var result = game.Play(capture);
+
+        Assert.That(result.Cards, Is.EquivalentTo(new[] { ace, three, four, five, king }));
+        Assert.That(game.Table.SelectMany(entry => entry.Cards), Is.EqualTo(new[] { new Card(Suit.Diamonds, 11) }));
+    }
+
+    [Test]
     public void FourPlayersEachLoseOneSweepWhenTheLastPlayerSweeps()
     {
         var firstQueen = new Card(Suit.Hearts, 12);

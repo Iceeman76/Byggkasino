@@ -142,22 +142,24 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
     {
         var values = TableEntry.BuildCaptureValues(move.BuildValue, totalBuildValue);
 
-        if (totalBuildValue != move.BuildValue)
+        if (totalBuildValue >= 16)
         {
             return values;
         }
+
+        var combinedValues = 1 << totalBuildValue;
 
         for (var index = 0; index < table.Count; index++)
         {
             var entry = table[index];
 
-            if ((move.Selection & (1UL << index)) == 0 && entry.Parts <= 1)
+            if ((move.Selection & (1UL << index)) == 0 && entry.TotalValue <= 16 - totalBuildValue)
             {
-                values |= (values << entry.Value) & CaptureValueMask;
+                combinedValues |= (combinedValues << entry.TotalValue) & CaptureValueMask;
             }
         }
 
-        return values;
+        return values | combinedValues;
     }
 
     private static int[] UnseenValues(StrategyContext context)
@@ -298,9 +300,8 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
 
         return covers?.Chance(sweepValues, nextPlayerOnly: true) ?? MatchChance(context.UnseenCards.Count, matches, nextHandSize);
 
-        static int PossibleValues(TableEntry entry) => entry.Parts is 1
-            ? allCaptureValues & (-1 << entry.Value)
-            : entry.CaptureValues;
+        static int PossibleValues(TableEntry entry) => entry.CaptureValues |
+            (entry.TotalValue < 16 ? allCaptureValues & (-1 << entry.TotalValue) : 0);
     }
 
     private sealed record CoverKnowledge(int[] Unknown, int UnassignedCount, int OpponentSlots, int NextPlayerSlots, int OpponentValues, int NextPlayerValues)
