@@ -46,6 +46,10 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
         var assessKnownTrailCaptures = parameters.Risk > 0 && context.LastTurn is false && nextHandSize > 0 && knownNextPlayerValues is not 0;
         var looseGroupWeights = assessKnownTrailCaptures ? LooseGroupWeights(context.Table, tableWeights) : [];
         var capturableValueCards = context.LegalMoves.Where(move => move.Kind is MoveKind.Capture && move.Card.Points > 0).Select(move => move.Card).ToHashSet();
+        var wholeTable = (1UL << context.Table.Count) - 1;
+        var sweepCards = parameters.Build > 1 && parameters.Sweep > 0
+            ? context.LegalMoves.Where(move => move.Kind is MoveKind.Capture && move.Selection == wholeTable).Select(move => move.Card).ToHashSet()
+            : [];
         var sweepRisks = new Dictionary<(MoveKind Kind, ulong Selection, int AddedValue), double>();
         var best = new MoveEvaluation(context.LegalMoves[0], double.NegativeInfinity, 0, 0, 0);
         var played = default(MoveEvaluation);
@@ -72,7 +76,7 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
             }
 
             var cardWeight = Weight(move.Card);
-            var all = BitOperations.PopCount(move.Selection) == context.Table.Count;
+            var all = move.Selection == wholeTable;
             var buildThreat = 0.0;
 
             if (move.Kind == MoveKind.Build)
@@ -94,7 +98,7 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
             var score = move.Kind switch
             {
                 MoveKind.Capture => selectedWeight + cardWeight + (all ? parameters.Sweep : 0) + lastCaptureBonus,
-                MoveKind.Build => parameters.Build * (selectedWeight + cardWeight) * (1 - buildThreat) - exposure,
+                MoveKind.Build => (sweepCards.Contains(move.Card) ? 1 : parameters.Build) * (selectedWeight + cardWeight) * (1 - buildThreat) - exposure,
                 _ => -exposure + (context.LastTurn && context.SideHadLastCapture ? cardWeight : 0)
             };
             score -= retention;

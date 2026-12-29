@@ -6,6 +6,30 @@ namespace Byggkasino.Tests;
 
 public sealed class WeightedStrategyTests
 {
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(4)]
+    public void GrandmasterTakesASweepInsteadOfBuildingThreeSevens(int players)
+    {
+        var seven = new Card(Suit.Spades, 7);
+        var cover = new Card(Suit.Clubs, 7);
+        TableEntry[] table =
+        [
+            TableEntry.Loose(new Card(Suit.Diamonds, 3)),
+            TableEntry.Loose(new Card(Suit.Spades, 4)),
+            TableEntry.Loose(new Card(Suit.Spades, 1)),
+            TableEntry.Loose(new Card(Suit.Hearts, 6))
+        ];
+        var moves = new MoveRules(table, [seven, cover], 0, players is 4).CandidateMoves().ToArray();
+        var unseen = Card.Deck.Where(card => card.Rank is >= 8 and <= 13).ToArray();
+        var context = new StrategyContext(table, moves, unseen, (players - 1) * 2, false, false) { CurrentPlayer = 0, NextPlayer = 1, NextPlayerHandSize = 2 };
+        var build = new Move(seven, MoveKind.Build, 0b1111, 7);
+        var sweep = new Move(seven, MoveKind.Capture, 0b1111);
+
+        Assert.That(moves, Does.Contain(build).And.Contain(sweep));
+        Assert.That(PlayerStrategies.Create(PlayerStrategies.Grandmaster, players, null).ChooseMove(context, new Random(0)), Is.EqualTo(sweep));
+    }
+
     [Test]
     public void GrandmasterIncludesTheLooseSevenWhenBothBuildsCanBeTakenByAnAce()
     {
