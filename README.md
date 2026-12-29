@@ -53,7 +53,7 @@ Play exactly one card from your hand. You may capture or make a legal build. You
 
 - A simple build is one group of cards with a declared value. A build with several parts has the same value in every part. For example, play a nine on two loose aces and a jack to make **2 × 11** with a jack as cover.
 - Keep a card on hand whose capture value matches the declared value whenever you create, raise, or leave one of your builds on the table. An opponent can capture or build on it too.
-- Raise a simple build by adding your played card and any loose table cards needed to reach the new value. For example, add a seven and a loose ace to a five build to make thirteen if you keep a king in hand.
+- Raise a simple build by adding cards to reach the new value. Your played card can go into that group or form another group of the new value. For example, add a loose six to a ten build and play a three with a loose king to make **2 × 16** if you keep Storan in hand.
 - To raise a double build, add your played card to one part and a loose table card of the same building value to the other. For example, two aces can raise **2 × 13** to **2 × 14** if you keep another ace in hand.
 
 ### Sweeps and the end of a deal

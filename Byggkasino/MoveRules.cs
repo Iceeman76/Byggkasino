@@ -89,7 +89,7 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
     {
         if (build.Parts == 1)
         {
-            return CanPartition([.. free, build.Value + playedValue], target);
+            return CanPartition([.. free, build.Value, playedValue], target);
         }
 
         var matchingCard = Array.IndexOf(free, playedValue);
@@ -394,23 +394,27 @@ public sealed class MoveRules(IReadOnlyList<TableEntry> table, IReadOnlyList<Car
             }
         }
 
-        if (ownCover && difference > 0)
+        if (ownCover)
         {
             for (var raised = 0; raised < table.Count; raised++)
             {
                 var entry = table[raised];
-                var missing = difference - entry.Value;
+                var raiseAmount = value - entry.Value;
 
-                if (entry.IsBuild is false || missing < 0)
+                if (entry.IsBuild is false || raiseAmount <= 0)
                 {
                     continue;
                 }
 
+                var missingWithPlayedCard = raiseAmount - card.Rank;
                 var additions = entry.Parts switch
                 {
-                    1 when missing == 0 => [0UL],
-                    1 => Groups(missing),
-                    2 when missing == 0 => Groups(card.Rank).Where(group => BitOperations.IsPow2(group)),
+                    1 => Groups(missingWithPlayedCard).Concat(
+                        from raiseGroup in Groups(raiseAmount)
+                        from playedGroup in bases
+                        where (raiseGroup & playedGroup) is 0
+                        select raiseGroup | playedGroup),
+                    2 when missingWithPlayedCard is 0 => Groups(card.Rank).Where(group => BitOperations.IsPow2(group)),
                     _ => Enumerable.Empty<ulong>()
                 };
 

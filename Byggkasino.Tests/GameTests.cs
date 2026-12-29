@@ -146,7 +146,7 @@ public sealed class GameTests
     [Test]
     public void TiedCardMajoritiesAccumulateUntilASideWinsTheBonus()
     {
-        var random = new Random(118);
+        var random = new Random(234);
         var match = new InteractiveGame(2, false, random) { PointTarget = 100 };
         var strategy = new RandomTestMoves();
 

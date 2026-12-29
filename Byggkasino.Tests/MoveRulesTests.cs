@@ -138,6 +138,23 @@ public sealed class MoveRulesTests
     }
 
     [Test]
+    public void StoranCanCoverARaisedTenAndASeparateGroupWithThePlayedCard()
+    {
+        var three = new Card(Suit.Spades, 3);
+        var storan = new Card(Suit.Diamonds, 10);
+        var ten = new TableEntry([new(Suit.Clubs, 8), new(Suit.Hearts, 2)], 10, 1, 1, 1);
+        TableEntry[] table = [Loose(12, Suit.Hearts), Loose(12, Suit.Diamonds), Loose(6, Suit.Hearts), Loose(11, Suit.Diamonds), ten, Loose(13, Suit.Hearts)];
+        Card[] hand = [three, new(Suit.Spades, 9), new(Suit.Spades, 11), storan];
+        var rules = new MoveRules(table, hand, 0, false);
+        var build = new Move(three, MoveKind.Build, 0b110100, 16);
+
+        Assert.That(rules.MatchingMoves(three, build.Selection), Is.EqualTo(new[] { build }));
+        Assert.That(rules.CandidateMoves(), Does.Contain(build));
+        Assert.That(rules.MatchingMoves(three, 0b010100), Is.Empty);
+        Assert.That(new MoveRules(table, [three], 0, false).MatchingMoves(three, build.Selection), Is.Empty);
+    }
+
+    [Test]
     public void CommitmentsPreventTrailingOrDiscardingTheOnlyCoverCard()
     {
         var played = new Card(Suit.Hearts, 8);
