@@ -686,7 +686,7 @@ public sealed partial class GameTable : IDisposable
             lastComputerMoves[result.Player] = new ComputerMove(result, moveLabel, packet, buildsBeforeMove);
         }
 
-        if (result.RemainingCardsRecipient is int recipient)
+        if (result.RemainingCardsRecipient is { } recipient)
         {
             history.Insert(0, $"{names[recipient]} fick bordets återstående kort: {result.RemainingCards}.");
         }

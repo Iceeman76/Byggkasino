@@ -20,12 +20,12 @@
                 <div class="table-top">
                     <div class="table-caption">
                         <span>@TableCaption</span>
-                        @if (match is not null && dealerSeat is int dealer)
+                        @if (match is not null && dealerSeat is { } dealer)
                         {
                             <span class="table-dealer"><span class="dealer-button" role="img" aria-label="Dealer" title="Dealer">D</span> <strong>@Name(dealer)</strong></span>
                         }
 
-                        @if (match is { Deal.Finished: false } && match.Deal.RemainingDeck == 0)
+                        @if (match is { Deal: { Finished: false, RemainingDeck: 0 } })
                         {
                             <span class="last-round-label">Sistan</span>
                         }

@@ -17,18 +17,18 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
     private (MoveEvaluation Played, MoveEvaluation Best) Evaluate(StrategyContext context, Random random, Move? playedMove)
     {
         var tableWeights = context.Table.Select(entry => entry.Cards.Sum(Weight)).ToArray();
-        var lastCaptureBonus = context.LastTurn && context.SideHadLastCapture is false ? tableWeights.Sum() * parameters.Endgame : 0;
+        var lastCaptureBonus = context is { LastTurn: true, SideHadLastCapture: false } ? tableWeights.Sum() * parameters.Endgame : 0;
         var unknown = UnseenValues(context);
         var covers = CoverKnowledge.Create(context, unknown);
         var threat = OpponentMatchChance(context, unknown, covers);
         var knownOpponentValues = 0;
         var knownNextPlayerValues = covers?.NextPlayerValues ?? 0;
 
-        if (context.RevealedHandValues is null && context.CurrentPlayer is int currentPlayer)
+        if (context.RevealedHandValues is null && context.CurrentPlayer is { } currentPlayer)
         {
             foreach (var entry in context.Table)
             {
-                if (entry.IsBuild && entry.Owner >= 0 && entry.Owner != currentPlayer)
+                if (entry is { IsBuild: true, Owner: >= 0 } && entry.Owner != currentPlayer)
                 {
                     var cover = 1 << entry.Value;
                     knownOpponentValues |= cover;
@@ -47,7 +47,7 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
         var looseGroupWeights = assessKnownTrailCaptures ? LooseGroupWeights(context.Table, tableWeights) : [];
         var capturableValueCards = context.LegalMoves.Where(move => move.Kind is MoveKind.Capture && move.Card.Points > 0).Select(move => move.Card).ToHashSet();
         var wholeTable = (1UL << context.Table.Count) - 1;
-        var sweepCards = parameters.Build > 1 && parameters.Sweep > 0
+        var sweepCards = parameters is { Build: > 1, Sweep: > 0 }
             ? context.LegalMoves.Where(move => move.Kind is MoveKind.Capture && move.Selection == wholeTable).Select(move => move.Card).ToHashSet()
             : [];
         var sweepRisks = new Dictionary<(MoveKind Kind, ulong Selection, int AddedValue), double>();
@@ -99,7 +99,7 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
             {
                 MoveKind.Capture => selectedWeight + cardWeight + (all ? parameters.Sweep : 0) + lastCaptureBonus,
                 MoveKind.Build => (sweepCards.Contains(move.Card) ? 1 : parameters.Build) * (selectedWeight + cardWeight) * (1 - buildThreat) - exposure,
-                _ => -exposure + (context.LastTurn && context.SideHadLastCapture ? cardWeight : 0)
+                _ => -exposure + (context is { LastTurn: true, SideHadLastCapture: true } ? cardWeight : 0)
             };
             score -= retention;
             var sweepRisk = 0.0;
@@ -317,7 +317,7 @@ public sealed class WeightedStrategy(StrategyParameters parameters) : IPlayerStr
                 return new CoverKnowledge(unknown, 0, 0, 0, revealed.Opponents, revealed.NextPlayer);
             }
 
-            if (context.CurrentPlayer is not int current || context.NextPlayer is not int next || context.KnownCoverValues.Count == 0)
+            if (context.CurrentPlayer is not { } current || context.NextPlayer is not { } next || context.KnownCoverValues.Count == 0)
             {
                 return null;
             }

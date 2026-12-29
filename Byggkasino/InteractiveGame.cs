@@ -52,7 +52,7 @@ public sealed class InteractiveGame
     {
         var seat = CurrentSeat;
         var result = Deal.Play(move);
-        result = result with { Player = seat, RemainingCardsRecipient = result.RemainingCardsRecipient is int recipient ? Seat(recipient) : null };
+        result = result with { Player = seat, RemainingCardsRecipient = result.RemainingCardsRecipient is { } recipient ? Seat(recipient) : null };
 
         if (Deal.Scores is { } scores)
         {
@@ -64,7 +64,7 @@ public sealed class InteractiveGame
             var activeSides = seats;
             var highScore = activeSides.Max(side => totals[side]);
             var leaders = activeSides.Where(side => totals[side] == highScore).ToArray();
-            var reachedEnd = singleDeal || (PointTarget is int target ? highScore >= target : totals.Length == 3 ? DealNumber >= 3 : highScore >= 21);
+            var reachedEnd = singleDeal || (PointTarget is { } target ? highScore >= target : totals.Length == 3 ? DealNumber >= 3 : highScore >= 21);
 
             if (reachedEnd && (singleDeal || leaders.Length == 1))
             {
